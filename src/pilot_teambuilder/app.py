@@ -102,6 +102,8 @@ class TeamBuilderApp:
         self.production_worker = None
         self.production_cancel = Event()
         self.production_snapshot = None
+        self.production_next = 0.0
+        self.last_production_error = ''
         self.inventory_worker = LatestWorker(InventoryScanner)
         self.inventory_busy = False
         self.inventory_interval = 10.0
@@ -242,7 +244,12 @@ class TeamBuilderApp:
         menu = tk.Menu(menu_button, tearoff=False)
         for label, callback in (("New job…", self.new), ("Open saved job…", self.open),
                                 ("Save job", self.save), ("Save a copy…", lambda: self.save(True)),
-                                ("Demo", self.demo), ("Open finished image", self.open_finished_image), ("Rebuild selected team", self.rebuild_selected)):
+                                ("Demo", self.demo), ("Open finished image", self.open_finished_image),
+                                ('Open completed folder', self.open_completed_folder),
+                                ('Use selected team as job reference', self.reset_job_reference),
+                                ('Save production report…', self.save_production_report),
+                                ('Rebuild all exports (no printing)', self.rebuild_all_exports),
+                                ("Rebuild selected team", self.rebuild_selected)):
             menu.add_command(label=label, command=self._guard(callback))
         menu_button.configure(menu=menu)
         menu_button.pack(side="right", padx=4)
@@ -607,8 +614,6 @@ class TeamBuilderApp:
         job = self.session.job
         job["base_scale"] = None
         self.session.settings({"group_scale": 1.0})
-        self.session.select_team(max(range(len(job["teams"])), key=lambda i: len(job["teams"][i]["manifest"]["athletes"])))
-        self.teams.selection_set(str(job["selected_team"]))
         self._load_team()
         self._autosave()
 
@@ -626,6 +631,9 @@ class TeamBuilderApp:
         rows = Path(job["row_csv"]).name if job.get("row_csv") else "Built-in team row CSV"
         preview = Path(job["preview_team_source"]).name if job.get("preview_team_source") else "Choose a preview team"
         self.setup_summary.set(f"Incoming: {job['incoming']}  ·  Preview: {preview}  ·  {rows}\nTemplates: {templates or job['templates']}  ·  Settings apply to the whole job")
+        if job.get('composition_reference'):
+            self.setup_summary.set(self.setup_summary.get() + '  ·  Job sizing reference: ' + job['composition_reference']['team_name'])
+        self.setup_summary.set(self.setup_summary.get() + '\nCompleted panoramas: ' + job['output'])
 
     def _autosave(self):
         if not self.session:
@@ -707,7 +715,7 @@ class TeamBuilderApp:
         ttk.Checkbutton(page, text="Require team.ready file after copying (strongest transfer protection)", variable=marker).grid(row=13, column=0, columnspan=3, sticky="w", pady=4)
         ttk.Label(page, text="Wait after last folder change (seconds)").grid(row=14, column=0, sticky="w")
         ttk.Spinbox(page, textvariable=quiet, from_=2, to=3600, increment=1, width=8).grid(row=14, column=1, sticky="w", padx=10)
-        ttk.Label(page, text="Tune the preview on the main screen. Defaults apply to all teams; each is fitted independently. Start automatic processing when ready.", style="Sub.TLabel", wraplength=750).grid(row=15, column=0, columnspan=3, sticky="w", pady=8)
+        ttk.Label(page, text="Set spacing and size on the preview. All teams reuse its job reference and fit safely inside the design. Start automatic processing when ready.", style="Sub.TLabel", wraplength=750).grid(row=15, column=0, columnspan=3, sticky="w", pady=8)
         ttk.Label(page, textvariable=feedback, foreground="#92400E", wraplength=750).grid(row=16, column=0, columnspan=3, sticky="w")
         def save_setup():
             try:
@@ -744,7 +752,7 @@ class TeamBuilderApp:
                     team["templates"] = ""
                 if variables["preview_team_source"].get().strip():
                     candidate = select_preview_folder(candidate, Path(variables["preview_team_source"].get().strip()))
-                validate_job(candidate, Path.cwd())
+                validate_job(candidate, Path.cwd(), for_production=True)
                 dialog.destroy()
                 self.set_job(candidate)
                 self._autosave()
@@ -783,7 +791,7 @@ class TeamBuilderApp:
             self.status.set("Finishing the current team before restarting.")
             return
         try:
-            validate_job(self.session.job, Path.cwd())
+            validate_job(self.session.job, Path.cwd(), for_production=True)
             self._flush_live()
             self._autosave()
             # A worker is scoped to one incoming job and owns its durable ledger.
@@ -794,6 +802,7 @@ class TeamBuilderApp:
             self.production_worker = LatestWorker(lambda path=state_dir: ProductionEngine(path))
             self.production_cancel = Event()
             self.monitoring = True
+            self.production_next = 0.0
             self.export_button.state(["disabled"])
             for slider in self.layout_sliders.values():
                 slider.state(["disabled"])
@@ -818,16 +827,62 @@ class TeamBuilderApp:
         else:
             subprocess.Popen(["xdg-open", str(path)])
 
+    def open_completed_folder(self):
+        if self.session:
+            path = Path(self.session.job['output'])
+            path.mkdir(parents=True, exist_ok=True)
+            if sys.platform == 'darwin':
+                subprocess.Popen(['open', str(path)])
+            elif sys.platform == 'win32':
+                os.startfile(path)
+            else:
+                subprocess.Popen(['xdg-open', str(path)])
+
+    def reset_job_reference(self):
+        if self.session and self.session.job['teams']:
+            self.stop_monitor()
+            self.session.job['preview_team_source'] = self.session.manifest['source_folder']
+            self.session.job['composition_reference'] = None
+            self.session.touch()
+            self._autosave()
+            self.request_view()
+
+    def save_production_report(self):
+        if self.session:
+            from .diagnostics import save_report
+            target = filedialog.asksaveasfilename(parent=self.root, title='Save image-free production report',
+                                                  defaultextension='.zip', initialfile='TeamBuilder-production-report.zip',
+                                                  filetypes=[('ZIP report', '*.zip')])
+            if target:
+                save_report(self.session.job, self.data_dir, Path(target),
+                            runtime={'ui_status': self.status.get(), 'last_production_error': self.last_production_error,
+                                     'monitoring': self.monitoring, 'production_busy': self.production_busy})
+                self.status.set('Saved production report: ' + target)
+
     def rebuild_selected(self):
         if not self.session or not self.session.job["teams"]:
             return
-        self.session.team["rebuild_nonce"] = self.session.team.get("rebuild_nonce", 0) + 1
+        self.session.team["rebuild_nonce"] = uuid4().hex
         self.session.team.pop("production", None)
         self.session.team.pop("edited_completed", None)
+        self.session.team.pop('archive_only_nonce', None)
         self.session.touch()
         self._autosave()
         self.request_view(True)
         self.status.set("Team queued for a deliberate new version. Start automatic processing to render and deliver it.")
+
+    def rebuild_all_exports(self):
+        if self.session and self.session.job['teams']:
+            from .review import prepare_export_rebuild
+            self.stop_monitor()
+            self._flush_live()
+            self.session.job = prepare_export_rebuild(self.session.job)
+            self.session.touch()
+            self._autosave()
+            self._update_setup_summary()
+            self._update_queue()
+            self.request_view()
+            self.status.set('All teams queued in a new Completed batch. Start automatic processing; uploads/printing will not be resent.')
 
     def _update_queue(self):
         job = self.session.job
@@ -846,7 +901,7 @@ class TeamBuilderApp:
         if job["teams"]:
             self.teams.selection_set(str(job["selected_team"]))
         done = sum(bool(t["exports"]) or t.get("production", {}).get("state") == "Completed" for t in job["teams"])
-        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending"} for t in job["teams"])
+        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked'} for t in job["teams"])
         count = sum(not t.get("preview_only") for t in job["teams"])
         self.summary.set(f"{count} teams · {done} complete · {held} need attention")
         return done, held
@@ -857,7 +912,7 @@ class TeamBuilderApp:
             if not job["teams"]:
                 return None
             team = job["teams"][job["selected_team"]]
-            return (team["manifest"], team.get("inventory_version"), job.get("capture_canvas"), job.get("base_scale"))
+            return (team["manifest"], team.get("inventory_version"), job.get("capture_canvas"), job.get("base_scale"), job.get('composition_reference'))
         previous = deepcopy(selected_state(old))
         self.session.job = updated
         self.session.touch()
@@ -896,6 +951,8 @@ class TeamBuilderApp:
                     self._flush_live()  # Commit pending sliders before a metadata refresh reloads the form.
                     latest = apply_inventory(self.session.job, result)
                     self._accept_job_update(latest)
+                    if self.monitoring and any(t.get('production', {}).get('state') == 'Queued' for t in latest['teams']):
+                        self.production_next = 0.0
                     if self.inventory_refresh_preview and latest["teams"]:
                         self.inventory_refresh_preview = False
                         self.request_view(True)
@@ -923,6 +980,7 @@ class TeamBuilderApp:
                     if not self.monitoring:
                         self.stop_monitor(preserve_edit_resume=True)
                     if error:
+                        self.last_production_error = error
                         self.stop_monitor()
                         self.status.set("Automatic processing paused: " + error)
                     elif result and self.session:
@@ -930,6 +988,8 @@ class TeamBuilderApp:
                         done, held = self._accept_job_update(updated)
                         if self.monitoring:
                             self.status.set(f"Watching hotfolder · {done} complete · {held} need attention")
+                        pending = any(s.get('state') in {'Queued', 'Restoring export', 'Recovering finished master'} for s in result['statuses'].values())
+                        self.production_next = monotonic() + (0.05 if pending else 10.0)
                     if self.deferred_exclusions:
                         pending, self.deferred_exclusions = self.deferred_exclusions, []
                         for edit in pending:
@@ -941,15 +1001,16 @@ class TeamBuilderApp:
             except Empty:
                 pass
             except (OSError, ValueError) as error:
+                self.last_production_error = str(error)
                 self.stop_monitor()
                 self.status.set("Job could not be saved; automatic processing paused: " + str(error))
-        if self.monitoring and not self.production_busy and not self.exporting:
+        if self.monitoring and not self.production_busy and not self.exporting and monotonic() >= self.production_next:
             self.production_busy = True
             snapshot = self.session.snapshot()
             self.production_snapshot = deepcopy(snapshot)
             cancel = self.production_cancel
             self.production_worker.submit(1, lambda engine: engine.tick(snapshot, cancel))
-        self.root.after(1000, self._production_poll)
+        self.root.after(100, self._production_poll)
 
     def _guard(self, callback):
         def guarded():
@@ -1452,6 +1513,12 @@ class TeamBuilderApp:
                     if self.view:
                         self.view.close()
                     self.view = value
+                    if not self.session.job.get('composition_reference') and value.composition_reference:
+                        self.session.job['composition_reference'] = deepcopy(value.composition_reference)
+                        self.session.touch()
+                        self._autosave()
+                        self.request_view()
+                        continue
                     self._update_setup_summary()
                     if value.analysis.layout and not self.session.job.get("job_settings", {}).get("foreground_framing") and self.session.job.get("base_scale") is None and not self.session.job.get("is_demo") and not self.production_busy and not self.monitoring:
                         factor = self.session.job.get("job_settings", {}).get("group_scale", 1.0)
@@ -1480,7 +1547,11 @@ class TeamBuilderApp:
                     if issues or not value.templates_ready:
                         self.status.set("Needs attention — see the team message above.")
                     elif self.session.team.get("production", {}).get("state") == "Completed":
-                        self.status.set("Completed automatically · team preview ready")
+                        signature = self.session.team['production'].get('render_signature')
+                        if signature and signature != value.review_signature:
+                            self.status.set('Preview changed · rebuild exports to apply these settings to completed teams')
+                        else:
+                            self.status.set("Completed automatically · team preview ready")
                     else:
                         self.status.set("Team preview ready · start automatic processing to render and deliver")
                     if self.resume_after_edit and not self.production_busy and not self.pending_close:
@@ -1506,7 +1577,7 @@ class TeamBuilderApp:
             label = (
                 "Excluded"
                 if r["status"] == "excluded"
-                else (r["issues"][0] if r["issues"] else ("Transparency ready" if r.get("detection_method") == "alpha-top-v1" else "Automatic detection OK"))
+                else (r["issues"][0] if r["issues"] else ("Transparency ready" if r.get("detection_method", '').startswith('alpha-top-') else "Automatic detection OK"))
             )
             self.athletes.insert(
                 "",
@@ -1581,6 +1652,9 @@ class TeamBuilderApp:
             self.details.set("Automatic fit: athlete size is limited by " + reason + ".")
             if layout.fit_notes:
                 self.details.set(self.details.get() + "\n" + " ".join(layout.fit_notes))
+        signature = production.get('render_signature')
+        if not problems and signature and self.view and signature != self.view.review_signature:
+            self.details.set(self.details.get() + '\nThis preview differs from the completed JPEG. Use Job → Rebuild all exports (no printing) to apply the current settings.')
         self.issue_label.configure(foreground="#92400E" if problems else ROYAL)
         self._sync_rows(layout.row_counts if layout else None)
         record = self._record()

@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from .identification import JobProfile, draw_right_footer
 from .measurements import MeasurementCache
 from .model import ART_SIZE, FINAL_SIZE, Layout
+from .publication import publish_exclusive
 from .sources import load_png, render_source_box
 
 
@@ -207,12 +208,12 @@ def render(layout: Layout, sources: dict[str, Path], background: Path, foregroun
             check.load()
             if check.size != FINAL_SIZE or check.format != "JPEG":
                 raise ValueError("Output verification failed.")
-        # Hard-link publication is atomic and refuses replacing an existing
-        # file. Unsupported network filesystems fail explicitly for later retry.
+        # Publish complete bytes with no overwrite, including on volumes that
+        # support exclusive rename but do not support hard links.
         verify_templates()
         if before_publish is not None:
             before_publish()
-        os.link(temporary, destination)
+        publish_exclusive(temporary, destination)
         timings["total_seconds"] = perf_counter() - start
         return {"size": FINAL_SIZE, "ppi": 300, "timings": timings,
                 "source_cache_hits": source_cache.hits - initial_cache_hits if source_cache else 0,

@@ -1,22 +1,43 @@
 """Fast alpha-based formation. All source pixels receive the same team scale."""
 
+from dataclasses import replace
 from math import isfinite
 from statistics import median
 
 from .framing import choose_scale, scale_windows
+from .calibration import validate_reference
 from .model import ART_SIZE, PPI, Layout, Placement, Rect
 
 
-def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale):
+def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale, reference=None):
     from .composition import transform
 
     area = settings.area
+    validate_reference(reference)
     if fixed_scale is not None and (not isfinite(fixed_scale) or fixed_scale <= 0):
         raise ValueError("Job size must be positive and finite. Reset automatic fit.")
-    # A common pitch preserves natural overlap: 15% at the default setting.
-    pitch = median(a.body.width for a in active) * (1 - settings.overlap_fraction)
-    pitch = max(pitch, max(a.head.width for a in active) * 1.05)
-    representative_head = median(a.head.height for a in active)
+    originals = {a.id: a.body for a in active}
+    planned = {}
+    for a in active:
+        core = a.core or a.body
+        if not a.body.contains(core):
+            raise ValueError('Placement core lies outside source bounds.')
+        head = a.head
+        if reference:
+            height = min(reference['head_height'], a.body.bottom - head.top)
+            half = min(reference['head_width'] / 2, a.body.width / 2)
+            center = min(max(head.center_x, a.body.left + half), a.body.right - half)
+            head = Rect(center - half, head.top, center + half, head.top + height)
+        planned[a.id] = replace(a, body=core, head=head)
+    active = [planned[a.id] for a in active]
+    rows = [[planned[a.id] for a in row] for row in rows]
+    # The preview's source-space pitch and head band are frozen for the job.
+    # Poses on another team cannot silently change the overlap/row spacing.
+    width = reference['body_width'] if reference else median(a.body.width for a in active)
+    pitch = width * (1 - settings.overlap_fraction)
+    if reference is None:
+        pitch = max(pitch, max(a.head.width for a in active) * 1.05)
+    representative_head = reference['head_height'] if reference else median(a.head.height for a in active)
     equal = len(rows) > 1 and len(set(counts)) == 1
     raw = []
     for ri, row in enumerate(rows):
@@ -68,8 +89,12 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
     front_edges = [(y + a.head.bottom, dy) for a, ri, _, _, y, _, dy in raw if ri == len(rows) - 1]
     front = [(a, y, dy) for a, ri, _, _, y, _, dy in raw if ri == len(rows) - 1]
     cover_line = settings.foreground_line_in * PPI or area.bottom
-    waist = [(y + a.body.top + a.body.height * 0.5, dy, 1) for a, y, dy in front]
-    quarter = [(y + a.body.top + a.body.height * 0.75, dy, -1) for a, y, dy in front]
+    def frame(a):
+        if reference and reference.get('floor_y', 0) > a.head.top:
+            return a.head.top, reference['floor_y'] - a.head.top
+        return a.body.top, a.body.height
+    waist = [(y + frame(a)[0] + frame(a)[1] * 0.5, dy, 1) for a, y, dy in front]
+    quarter = [(y + frame(a)[0] + frame(a)[1] * 0.75, dy, -1) for a, y, dy in front]
     anchor_lines = [(-coord, anchor - move) for coord, move in front_edges]
 
     def lowest(lines, scale):
@@ -106,19 +131,45 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
     if not isfinite(waist_cap) or waist_cap <= 0:
         raise ValueError("Cannot fit waist-up framing. Check the foreground cover line and source silhouettes.")
     windows = scale_windows(lines, translation, waist + quarter, cover_line, lower=lower, upper=hard_cap)
-    reference = min((lo for lo, _ in windows), default=0)
+    minimum_range_scale = min((lo for lo, _ in windows), default=0)
+    job_cap = waist_cap
+    if reference:
+        # Reuse the same measured capture geometry at the current design/offset.
+        h, hh = reference['body_height'], reference['head_height']
+        ref_lines = [(-hh, anchor + settings.y_offset_in * PPI), (0, area.top), (-hh, area.bottom)]
+        def ref_translation(scale):
+            preferred, floor, ceiling = ref_lines
+            return lowest([max([preferred, floor], key=lambda line: line[0] * scale + line[1]), ceiling], scale)
+        ref_windows = scale_windows(ref_lines, ref_translation, [(h * 0.5, 0, 1)], cover_line)
+        candidate_cap = max((hi for _, hi in ref_windows), default=waist_cap)
+        if isfinite(candidate_cap) and candidate_cap > 0:
+            job_cap = min(waist_cap, candidate_cap)
+    preferred_cap = job_cap * (0.9 if len(rows) > 1 else 1) * (1 if reference else settings.group_scale)
+    if reference:
+        # Do not enlarge naturally shorter teams to satisfy a per-team 3/4
+        # minimum. The shared capture scale is the job's visual baseline.
+        windows = [(lo, min(hi, preferred_cap)) for lo, hi in windows if lo <= min(hi, preferred_cap)]
     if not windows:
         # Large teams or strongly differing silhouettes can make the 3/4 floor
         # impossible with the exact CSV rows. Retain bounds/all athletes and
         # explain the looser framing without blocking automatic output.
-        windows = [(max(lo, lower), min(hi, hard_cap)) for lo, hi in waist_windows
-                   if max(lo, lower) <= min(hi, hard_cap) and min(hi, hard_cap) > 0]
+        cap = min(hard_cap, preferred_cap) if reference else hard_cap
+        windows = [(max(lo, lower), min(hi, cap)) for lo, hi in waist_windows
+                   if max(lo, lower) <= min(hi, cap) and min(hi, cap) > 0]
     if not windows:
         raise ValueError("Placement leaves no room above the foreground cover line. Choose Reset placement or adjust the cover line.")
     # A saved style preference is constrained by the framing window. At 100%,
     # single-row teams reach the largest legal width/waist/top limit. Multi-row
     # framing starts 10% smaller, unless width/top already impose a lower cap.
-    desired = min(waist_cap, max(reference, waist_cap * settings.group_scale * (0.9 if len(rows) > 1 else 1)))
+    desired = min(job_cap, preferred_cap) if reference else min(waist_cap, max(minimum_range_scale, preferred_cap))
+    if reference:
+        baseline = choose_scale(windows, desired)
+        desired = min(job_cap, baseline * settings.group_scale)
+        # Apply a requested reduction equally to width-bound and framing-bound
+        # teams. Previously the size slider did nothing for width-bound teams.
+        cap = min(hard_cap, job_cap)
+        windows = [(max(lo, lower), min(hi, cap)) for lo, hi in waist_windows
+                   if max(lo, lower) <= min(hi, cap) and min(hi, cap) > 0]
     limits["front_framing"] = desired
     scale = choose_scale(windows, desired)
     points = placed(scale)
@@ -126,7 +177,8 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
     top, bottom = min(p[6].top for p in points), max(p[6].bottom for p in points)
     if right - left > area.width + 1 or bottom - top > area.height + 1:
         raise ValueError("Individual moves exceed the whole placement box. Choose Reset placement to restore the formation.")
-    ox = area.center_x - (left + right) / 2 + settings.x_offset_in * PPI
+    centers = [p[6].center_x for p in points]
+    ox = area.center_x - (min(centers) + max(centers)) / 2 + settings.x_offset_in * PPI
     # Match the established design anchor; bodies extend intact behind the FG.
     front_bottom = max(p[6].bottom for p in points if p[1] == len(rows) - 1)
     oy = anchor - front_bottom + (0 if limited_vertical_move else settings.y_offset_in * PPI)
@@ -137,9 +189,10 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
     for a, ri, slot, x, y, _, _ in points:
         x, y = x + ox, y + oy
         placements.append(Placement(a.id, ri, slot, scale, x, y,
-                                    transform(a.body, scale, x, y), transform(a.head, scale, x, y),
-                                    a.image_size, a.body))
-    fractions = [(cover_line - p.body.top) / p.body.height for p in placements if p.row == len(rows) - 1]
+                                    transform(originals[a.id], scale, x, y), transform(a.head, scale, x, y),
+                                    a.image_size, originals[a.id], fitting_body=transform(a.body, scale, x, y)))
+    fractions = [(cover_line - (p.y + frame(planned[p.athlete_id])[0] * p.scale)) /
+                 (frame(planned[p.athlete_id])[1] * p.scale) for p in placements if p.row == len(rows) - 1]
     notes = ("The downward move was limited to retain waist-up framing.",) if limited_vertical_move else ()
     if max(fractions) > 0.75 + 1e-7:
         notes += ("The selected rows and placement limits require more than three-quarter framing for this team.",)
@@ -147,4 +200,5 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
                   reference_scale=waist_cap, fit_limits=limits,
                   framing={"cover_line_in": cover_line / PPI,
                            "minimum_front_fraction": min(fractions), "maximum_front_fraction": max(fractions)},
-                  fit_notes=notes)
+                  fit_notes=notes, source_pitch=pitch,
+                  source_row_separation=representative_head * settings.row_separation_heads)

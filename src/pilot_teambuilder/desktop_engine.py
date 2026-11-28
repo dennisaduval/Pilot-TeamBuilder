@@ -10,6 +10,7 @@ from threading import Thread
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 from .analysis import analyze_team
+from .calibration import reference_from_report, validate_reference
 from .composition import transform
 from .detection import VisionDetector
 from .detection_cache import DetectionCache
@@ -88,6 +89,7 @@ class ViewResult:
     draft: bool = False
     template_versions: dict | None = None
     configuration_signature: str = ""
+    composition_reference: dict | None = None
 
     def close(self):
         for image in (self.panorama, self.portrait):
@@ -115,6 +117,7 @@ class DesktopEngine:
         team = job["teams"][job["selected_team"]]
         row_csv = job.get("row_csv")
         return fingerprint({"team": team, "settings": job.get("job_settings"),
+                            "reference": job.get('composition_reference'),
                             "templates": [job.get(k) for k in ("templates", "background", "foreground")],
                             "csv": MeasurementCache.signature(Path(row_csv)) if row_csv else None})
 
@@ -137,12 +140,30 @@ class DesktopEngine:
         if not preview and manifest.settings.transparency_mode:
             self.measurements.asset_sink = self.render_sources.prime
         try:
+            reference = job.get('composition_reference') if manifest.settings.transparency_mode else None
+            validate_reference(reference)
+            if manifest.settings.transparency_mode and reference is None:
+                reference_team = next((t for t in job['teams'] if t['manifest']['source_folder'] == job.get('preview_team_source')
+                                       and Path(t['manifest']['source_folder']).is_dir()), team)
+                ref_data = dict(reference_team['manifest'])
+                ref_data['settings'] = dict(job.get('job_settings') or data.get('settings', {}))
+                ref_manifest = manifest_from_data(ref_data, Path.cwd())
+                measured = analyze_team(ref_manifest, table, self.detector, self.disk, refresh, self.measurements,
+                                        retained_capture=job.get('retained_capture', True),
+                                        capture_canvas=job.get('capture_canvas'))
+                reference = reference_from_report(measured.report, ref_manifest.source_folder)
+                if reference is None and reference_team is not team:
+                    measured = analyze_team(manifest, table, self.detector, self.disk, refresh, self.measurements,
+                                            retained_capture=job.get('retained_capture', True),
+                                            capture_canvas=job.get('capture_canvas'))
+                    reference = reference_from_report(measured.report, manifest.source_folder)
             result = analyze_team(
                 manifest, table, self.detector, self.disk, refresh, self.measurements,
                 retained_capture=job.get("retained_capture", True),
                 capture_canvas=job.get("capture_canvas"), fixed_scale=job.get("base_scale"),
                 min_confidence=0.5 if job.get("relaxed_detection", True) else 0.8,
                 relaxed_heads=job.get("relaxed_detection", True),
+                reference=reference,
             )
         finally:
             self.measurements.asset_sink = sink
@@ -247,6 +268,7 @@ class DesktopEngine:
             draft,
             {str(p): version for p, version in zip((bg, fg), template_versions)} if template_ready else {},
             self.configuration_signature(job),
+            reference,
         )
 
     def _source_sheet(self, manifest, layers):

@@ -1,4 +1,4 @@
-# TeamBuilder 0.9 — automatic team production
+# TeamBuilder 0.10 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -101,14 +101,21 @@ with the taller center painting last. Exact incoming pixel scales are retained;
 no athlete is individually enlarged, shrunk or stretched. Under the confirmed
 fixed-capture workflow, the silhouette's top coordinate supplies the height rank.
 
-One standard pitch is based on typical silhouette width and the job's **Athlete
-overlap** percentage (15% initially). Each team independently chooses its largest
-allowed scale while keeping front-row framing between waist-up and three-quarter
-length. At 100%, a single-row team fills as much width as possible, stopping at
-waist-up if necessary; a small team stays centered. Multi-row framing starts about
-10% smaller, with back/top bands kept inside the box. The front-row anchor remains
-1/8 inch above the center guide before a requested vertical move. A previous team's
-size does not restrict later teams. The UI names the limiting boundary.
+The preview supplies one frozen capture-space width, floor plane and top-band size
+for the entire job. **Athlete overlap** is based on that reference width, so another
+team's poses or faint reflections cannot silently change its source-space pitch.
+Row spacing uses the same reference band. The reference is saved with the job and
+appears in the header. **Job → Use selected team as job reference** deliberately
+replaces it; choosing a different Preview team also resets it.
+
+The shared size reference is bounded by waist-up framing. A team can shrink for
+width/top/waist safety; naturally shorter teams are not automatically enlarged to
+match another team's stature. Small teams remain centered. Multi-row framing
+starts modestly smaller, with back/top bands kept inside the box. The front-row anchor remains
+1/8 inch above the center guide before a requested vertical move. Only the explicitly
+chosen preview supplies the job reference. The UI names the limiting boundary.
+Job-size reductions apply equally after fitting, so a 92% setting also reduces a
+width-limited team by 8% instead of affecting only smaller teams.
 
 The foreground cover reference follows the placement-area bottom (6¾ in initially).
 If the template covers bodies elsewhere, set **Advanced → Foreground cover line**
@@ -116,14 +123,15 @@ in inches; 0 follows the area bottom. This optional guide does not crop athletes
 The geometric range is an estimate from full-body transparency, not a measured
 waist/knee. Size percentages are preferences bounded by the range: larger values
 cannot hide athletes above waist-up. If exact rows/top/width limits require looser
-than three-quarter framing, the app explains that without holding automatic output.
+than three-quarter framing, or the shared capture scale leaves shorter athletes
+looser, the app explains that without holding automatic output.
 See [fitting rules](FITTING.md).
 
 Every athlete in a team always shares one identical scale. Small teams stay centered
 rather than spreading unnaturally. Normal moves are fitted automatically. Full lower
 bodies extend behind the foreground. **Reset placement** clears selected-team offsets
 and job X/Y offsets, preserving other edits and completed receipts. **Reset automatic
-fit** restores 100% group size; it does not calibrate later teams from the first one.
+fit** restores 100% group size while keeping the saved job reference.
 
 Existing jobs migrate once to fast transparency placement and a visible hero step,
 preserving corrections and delivery history. Placement is based on alpha geometry,
@@ -136,6 +144,23 @@ Changes affect previews and queued work. Completed deliveries are not repeated
 when settings change. **Job → Rebuild selected team** deliberately creates a new
 version and may deliver/print again after monitoring starts. This is intentional,
 not an automatic retry of completed output.
+
+To apply corrected settings to an event batch, use **Job → Rebuild all exports
+(no printing)**. This keeps old JPEGs, selects a new Rebuilt batch folder and queues
+every production team. Check the preview, then explicitly Start automatic processing.
+Only Completed JPEGs are produced for those rebuilds; upload and sample printing
+are not resent. New incoming teams still follow their configured normal routes.
+
+**Job → Open completed folder** shows the active visible archive. JPEGs now sit
+directly in that folder. Missing archive copies restore automatically; Completed
+is not based on a hidden application-support master alone. The header shows the
+actual Completed path. A changed/untracked file is never overwritten.
+
+If a team remains held, **Job → Save production report…** creates a ZIP containing
+summary.csv, report.json, saved-job.json and recent production logs. It includes
+paths and filenames, statuses, exact errors and sizing decisions; no PNGs/JPEGs,
+thumbnails or image caches are included. This report identifies the actual failure
+without manually examining every athlete.
 
 ## Automatic measurements and exceptions
 
@@ -224,8 +249,9 @@ Fast transparency mode hides anatomical head-confirmation controls.
 
 An interrupted print publication can be ambiguous: if the published file is gone,
 it might already have printed. That case is held for operator resolution rather
-than risking duplicate printing. Network filesystems lacking atomic hard-link
-publication fail explicitly. There is no automatic source-folder archival in this
+than risking duplicate printing. Publication uses hard links or the platform's
+exclusive atomic rename, supporting removable/network destinations without hard
+links. A volume supporting neither fails explicitly. There is no automatic source-folder archival in this
 increment; originals remain in Incoming. Keep completed and delivery folders
 outside Incoming. Structured logs and the durable ledger are under application
 support for the incoming job.

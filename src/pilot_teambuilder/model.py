@@ -54,6 +54,7 @@ class Athlete:
     source_scale: float | None
     confidence: float = 1.0
     head_count: int = 1
+    core: Rect | None = None  # Opaque placement envelope; raw source bounds stay intact.
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,7 @@ class Placement:
     source_size: tuple[int, int]
     source_body: Rect
     source_visible: Rect | None = None
+    fitting_body: Rect | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +138,8 @@ class Layout:
     fit_limits: dict[str, float] = field(default_factory=dict)
     framing: dict[str, float] = field(default_factory=dict)
     fit_notes: tuple[str, ...] = ()
+    source_pitch: float | None = None
+    source_row_separation: float | None = None
 
 
 class ReviewRequired(ValueError):

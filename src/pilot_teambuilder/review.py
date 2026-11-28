@@ -8,9 +8,11 @@ from copy import deepcopy
 from pathlib import Path
 
 from .composition import center_out_slots
+from .calibration import validate_reference
 from .discovery import team_folders
 from .manifests import inventory, load_manifest, manifest_from_data
 from .model import CompositionSettings
+from .publication import publish_exclusive
 from .rows import validate_rows
 
 
@@ -37,7 +39,8 @@ def new_job(incoming: Path, name: str | None = None, *, allow_empty=False) -> di
     return {
         "schema_version": 1,
         "hotfolder_mode": True,
-        "framing_version": 5,
+        "framing_version": 6,
+        'composition_reference': None,
         "name": name or incoming.name,
         "incoming": str(incoming),
         "templates": str(incoming.parent / "Templates/Team"),
@@ -115,6 +118,8 @@ def select_preview_folder(job: dict, folder: Path) -> dict:
     team = result["teams"][result["selected_team"]]
     team["preview_only"] = not source.is_relative_to(Path(result["incoming"]).resolve())
     result["preview_team_source"] = str(source)
+    if job.get('preview_team_source') != str(source):
+        result['composition_reference'] = None
     return result
 
 
@@ -133,7 +138,7 @@ def requested_distribution(count: int, requested: int | None, automatic: tuple[i
     return result
 
 
-def validate_job(job: dict, base_dir: Path):
+def validate_job(job: dict, base_dir: Path, *, for_production=False):
     if (
         not isinstance(job, dict)
         or type(job.get("schema_version")) is not int
@@ -182,12 +187,16 @@ def validate_job(job: dict, base_dir: Path):
     if scale is not None and (type(scale) not in (int, float) or not isfinite(scale) or scale <= 0):
         raise ValueError("Invalid common job scale.")
     CompositionSettings(**job.get("job_settings", {})).validate()
+    validate_reference(job.get('composition_reference'))
     if not isinstance(job.get("routes", []), list) or any(not isinstance(p, str) or not p for p in job.get("routes", [])):
         raise ValueError("Invalid delivery folders.")
     source_roots = [Path(job["incoming"]).resolve()] + [Path(t["manifest"]["source_folder"]).resolve() for t in job["teams"]]
     for target in [job["output"], *job.get("routes", [])]:
         if any(Path(target).resolve().is_relative_to(source) for source in source_roots):
             raise ValueError("Output/delivery folders must be outside incoming source folders.")
+    archive = Path(job['output']).resolve()
+    if for_production and any(archive.is_relative_to(Path(route).resolve()) for route in job.get('routes', [])):
+        raise ValueError('Completed panoramas must be separate from, and outside, upload/sample-print folders.')
     fingerprint(job)  # Reject non-finite numbers before any write.
 
 
@@ -229,8 +238,7 @@ class JobStore:
             if self.path == target:
                 os.replace(temporary, target)
             else:
-                os.link(temporary, target)
-                os.unlink(temporary)
+                publish_exclusive(temporary, target)
         finally:
             Path(temporary).unlink(missing_ok=True)
         self.path, self.version = target, hashlib.sha256(payload).hexdigest()
@@ -258,9 +266,30 @@ def upgrade_job(job):
     settings.setdefault("transparency_mode", 1.0)
     if result.get("framing_version", 0) < 5 and settings.get("transparency_mode"):
         result["base_scale"] = None
-    result["framing_version"] = 5
+    result["framing_version"] = 6
+    result.setdefault('composition_reference', None)
     result.setdefault("preview_team_source", "")
     result.setdefault("relaxed_detection", True)
+    return result
+
+
+def prepare_export_rebuild(job):
+    """Deliberate new archive batch; old images and consumer receipts are kept."""
+    from datetime import datetime
+    from uuid import uuid4
+
+    result = deepcopy(job)
+    previous = Path(result['output'])
+    result['output'] = str(previous / ('Rebuilt-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid4().hex[:4]))
+    for team in result['teams']:
+        if team.get('preview_only'):
+            continue
+        nonce = uuid4().hex
+        team['rebuild_nonce'] = nonce
+        team['archive_only_nonce'] = nonce
+        team.pop('production', None)
+        team.pop('edited_completed', None)
+    validate_job(result, Path.cwd(), for_production=True)
     return result
 
 

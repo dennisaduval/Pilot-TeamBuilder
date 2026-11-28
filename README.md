@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.9.0.dev0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.10.0.dev0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -25,9 +25,10 @@ Selected defaults provide an explicit fallback for missing color templates.
 **Save & preview** keeps production paused. Select a preview-team folder, tune
 job defaults, then explicitly **Start automatic processing** when ready. A preview
 outside Incoming never enters automatic output. Each later team independently
-uses the largest scale allowed by front-row waist-up to three-quarter framing,
-width and top boundaries; it can grow beyond the previous team's scale. Small
-teams remain centered when waist-up framing prevents further enlargement. The
+uses the preview team's frozen capture-space sizing, overlap pitch and row-spacing
+reference. Other teams can shrink to meet width/top/waist limits, but are not
+independently enlarged or re-spaced from their own body-box statistics. Shorter
+athletes keep their natural incoming sizes. Small teams remain centered. The
 foreground cover reference defaults to the placement-box bottom, with an optional
 inch-valued override under Advanced. See [fitting rules](docs/FITTING.md).
 A disposable 2-GiB local render cache avoids decoding PNGs twice during
@@ -49,17 +50,25 @@ as a required correction. Exact copied images remain duplicate errors; renaming 
 copy does not change its content, but removing/excluding it clears the hold.
 
 Finished masters are retained locally under the job's application-support state.
-Configured completed/upload/print folders receive verified, tracked copies. An
-external copy being moved/consumed no longer invalidates the protected master.
+The configured Completed folder contains the JPEGs directly, with no per-team
+subfolders. Completed status requires a verified visible export; missing archive
+copies are restored from retained masters. Upload/print folders receive separate
+once-only copies, so consumed printing is not resent during archive recovery.
+Portable exclusive rename supports destination volumes without hard links.
 Legacy missing masters are imported from verified copies or rebuilt locally without
 resending old print deliveries. **Job → Open finished image** opens the retained
-master. See [recovery behavior](docs/RECOVERY.md).
+master. **Job → Open completed folder** opens the visible archive.
+**Rebuild all exports (no printing)** creates a new batch folder, preserving old
+JPEGs, and queues all teams with current job settings; explicitly Start when ready.
+It does not resend upload or sample-print copies. **Save production report…** saves
+team statuses, output checks and recent logs without photographs.
+See [recovery behavior](docs/RECOVERY.md).
 
 The watcher still waits for stable folders, supports team.ready, verifies sources
 before publication, tracks delivery in SQLite, prevents duplicate printing and
 resumes interruptions. Sources remain untouched in Incoming; automatic source archival
 is not yet implemented. Very large teams or conflicting row/placement settings
-can require looser than three-quarter framing; an informational message explains
+or naturally shorter athletes can require looser than three-quarter framing; an informational message explains
 this without blocking automatic output or changing the selected CSV rows.
 
 After installing the editable package, use `pilot-teambuilder-desktop` or

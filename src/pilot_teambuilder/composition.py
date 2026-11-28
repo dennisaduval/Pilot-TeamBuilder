@@ -29,7 +29,8 @@ def transform(box: Rect, scale: float, x: float, y: float) -> Rect:
 
 def compose(athletes: list[Athlete], table: RowTable,
             settings: CompositionSettings = CompositionSettings(),
-            corrections: Corrections = Corrections(), *, fixed_scale: float | None = None, min_confidence: float = 0.8) -> Layout:
+            corrections: Corrections = Corrections(), *, fixed_scale: float | None = None,
+            min_confidence: float = 0.8, reference: dict | None = None) -> Layout:
     settings.validate()
     ids = [a.id for a in athletes]
     if len(set(ids)) != len(ids) or any(not i for i in ids):
@@ -81,7 +82,7 @@ def compose(athletes: list[Athlete], table: RowTable,
     # applying ONE team scale; no per-athlete head-size normalization occurs.
     if settings.transparency_mode:
         from .silhouette_layout import compose_silhouettes
-        return compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale)
+        return compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale, reference)
     head_height = median(a.head.height / a.source_scale for a in active)
     typical_body = median(visible[a.id].height / a.source_scale for a in active)
     natural_scale = settings.height_in * PPI / (typical_body * (0.75 if framed else 1))

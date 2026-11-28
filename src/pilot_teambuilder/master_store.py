@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from .model import FINAL_SIZE
+from .publication import publish_exclusive
 
 
 def digest(path):
@@ -50,7 +51,7 @@ def install_copy(source, destination, expected):
             os.fsync(writer.fileno())
         if not verify_jpeg(temporary, expected):
             raise ValueError('Finished master copy did not verify.')
-        os.link(temporary, destination)
+        publish_exclusive(temporary, destination)
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)

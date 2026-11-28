@@ -24,7 +24,8 @@ class TeamAnalysis:
 def analyze_team(manifest: TeamManifest, table: RowTable, detector,
                  cache: DetectionCache, refresh: bool = False,
                  measurements: MeasurementCache | None = None, *, retained_capture=False,
-                 capture_canvas=None, fixed_scale=None, min_confidence=0.8, relaxed_heads=False) -> TeamAnalysis:
+                 capture_canvas=None, fixed_scale=None, min_confidence=0.8, relaxed_heads=False,
+                 reference=None) -> TeamAnalysis:
     started = perf_counter()
     issues = []
     records, people, sources, hashes = [], [], {}, {}
@@ -60,6 +61,8 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
             record.update(sha256=measured.sha256, image_size=measured.size,
                           body=asdict(measured.body), detection_method=measured.method,
                           faces=[asdict(f) for f in measured.faces], cache_hit=measured.cache_hit)
+            if measured.core is not None:
+                record['core'] = asdict(measured.core)
             cache_hits += int(measured.cache_hit)
             errors.extend(measured.issues)
             if transparency:
@@ -104,7 +107,7 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
                     errors.append("Head bounds lie outside the visible athlete silhouette.")
             if not errors and measured.head is not None:
                 people.append(Athlete(e.id, measured.size, measured.body, measured.head,
-                                      e.relative_height, e.source_scale, measured.confidence))
+                                      e.relative_height, e.source_scale, measured.confidence, core=measured.core))
                 sources[e.id] = e.path
                 hashes[e.id] = measured.sha256
                 record["status"] = "ready"
@@ -120,7 +123,8 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
             excluded_ids = set(manifest.corrections.excluded)
             corrections = replace(manifest.corrections, excluded=(), offsets_in={
                 key: value for key, value in manifest.corrections.offsets_in.items() if key not in excluded_ids})
-            layout = compose(people, table, manifest.settings, corrections, fixed_scale=fixed_scale, min_confidence=min_confidence)
+            layout = compose(people, table, manifest.settings, corrections, fixed_scale=fixed_scale,
+                             min_confidence=min_confidence, reference=reference)
             issues.extend(layout.issues)
         except ValueError as error:
             issues.append(str(error))

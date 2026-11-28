@@ -69,7 +69,8 @@ class MasterRecoveryTests(unittest.TestCase):
             repeated = self.engine.tick(result['job'], now=1)
         self.assertEqual(repeated['statuses'][str(self.folder)]['state'], 'Completed')
         self.assertTrue(Path(repeated['statuses'][str(self.folder)]['master']).is_file())
-        self.assertFalse(Path(status['published_output']).exists())
+        self.assertTrue(Path(status['published_output']).exists())
+        self.assertFalse((self.root / 'Print' / Path(status['master']).name).exists())
 
     def test_deleted_local_master_is_restored_from_a_verified_copy_without_render_or_resend(self):
         result = self.run_team()
@@ -101,7 +102,7 @@ class MasterRecoveryTests(unittest.TestCase):
         self.assertEqual(status['state'], 'Completed')
         self.assertEqual(status['message'], '')
         self.assertEqual(file_hash(status['master']), expected)
-        self.assertFalse(public.exists())
+        self.assertTrue(Path(status['published_output']).is_file())
         receipt = json.loads(self.engine.db.execute('SELECT receipt FROM teams WHERE key=?', (key,)).fetchone()[0])
         self.assertTrue(receipt['recovered_from_current_settings'])
         with patch.object(self.engine.engine, 'export', side_effect=AssertionError('Recovery repeated')):
@@ -115,7 +116,7 @@ class MasterRecoveryTests(unittest.TestCase):
         public.write_bytes(b'Changed by another program')
         with patch.object(self.engine, '_deliver', side_effect=AssertionError('Do not overwrite external files')):
             repeated = self.engine.tick(result['job'], now=1)
-        self.assertEqual(repeated['statuses'][str(self.folder)]['state'], 'Completed')
+        self.assertEqual(repeated['statuses'][str(self.folder)]['state'], 'Export blocked')
         self.assertEqual(public.read_bytes(), b'Changed by another program')
         self.assertEqual(file_hash(status['master']), file_hash(repeated['statuses'][str(self.folder)]['master']))
 

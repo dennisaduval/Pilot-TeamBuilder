@@ -18,10 +18,15 @@ team use deliberate Rebuild before a new delivery, preserving duplicate-print sa
 
 The authoritative JPEG is stored locally in the job's application-support state,
 under `Production/<job-id>/Masters`. These durable masters are separate from the
-bounded disposable raw render cache. Configured Completed/Upload/Samples folders
-receive independently verified copies, tracked once in the delivery ledger. Programs
-may move or consume exported copies without making the protected master invalid.
-Use **Job → Open finished image** to view the retained image.
+bounded disposable raw render cache. The Completed folder is a durable visible
+archive, separate from once-only Upload/Samples consumer deliveries. JPEGs sit
+directly inside Completed, with no per-team subfolders. A Completed status requires
+that its archive JPEG exists and matches the retained master. Missing archive
+copies restore automatically; consumed print/upload copies are not resent.
+The Completed folder must be outside consumer folders for safe restoration.
+Use **Job → Open completed folder** for the archive or **Open finished image**
+for the protected master. A changed archive file produces Export blocked without
+overwriting it or preventing other teams from processing.
 
 For older receipts or a missing/corrupted protected master:
 
@@ -36,6 +41,23 @@ external files. Network writes retry while the local master remains available.
 A publication interrupted after a print destination may have consumed its file is
 still ambiguous and requires operator review; it is never automatically resent.
 
-Version 0.9 adds the confirmed waist-up to three-quarter fitting window. The new
-fit does not invalidate completed delivery receipts or automatically resend prints.
-Use deliberate Rebuild to deliver a completed team with the new sizing rules.
+Version 0.10 adds a frozen preview geometry reference, preventing each team from
+independently redefining overlap, row spacing and athlete size. Existing delivered
+images are retained. **Rebuild all exports (no printing)** deliberately creates a
+new Rebuilt batch folder and queues all production teams with current settings.
+Explicit Start is still required. The previous batch is kept; upload/sample copies
+are omitted, not resent. **Rebuild selected team** remains an intentional new
+delivery and can print again. New incoming teams use ordinary configured routing.
+
+Atomic publication first uses hard links, then platform exclusive rename:
+Darwin renamex_np(RENAME_EXCL), Linux renameat2(RENAME_NOREPLACE), Windows
+non-replacing rename. Staging is beside the destination. No partially written JPEG
+is exposed and existing targets are never replaced. Filesystems supporting neither
+operation fail explicitly; normal removable/network volumes no longer require
+hard links.
+
+**Save production report…** packages exact team states/errors, visible export and
+master existence, source pitch/row separation/scale, job settings and recent logs.
+No image files, thumbnails or image caches are included. This evidence is needed
+to diagnose a specific field run; passing synthetic tests does not establish which
+error occurred on an operator's machine.

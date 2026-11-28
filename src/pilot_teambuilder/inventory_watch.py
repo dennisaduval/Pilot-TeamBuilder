@@ -168,6 +168,8 @@ def merge_processing_result(current, result, submitted):
         team['production'] = {'state': 'Queued'} if changed and not team.get('preview_only') else deepcopy(status)
     if not updated.get('capture_canvas'):
         updated['capture_canvas'] = result['job'].get('capture_canvas')
+    if not updated.get('composition_reference') and result['job'].get('composition_reference'):
+        updated['composition_reference'] = deepcopy(result['job']['composition_reference'])
     if not updated.get('base_scale') and not updated.get('job_settings', {}).get('transparency_mode'):
         updated['base_scale'] = result['job'].get('base_scale')
     updated['selected_team'] = next((i for i, t in enumerate(updated['teams']) if t['manifest']['source_folder'] == selected), 0)

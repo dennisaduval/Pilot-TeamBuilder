@@ -782,3 +782,77 @@ files were modified and no customer images were sent to CI. Geometry-only timing
 was about 2.03 ms/team (median of five Linux batches over CSV 1-45 plus 64/100),
 excluding PNG decoding, preview/rendering, settling and delivery. This is not an
 Apple Silicon/event throughput measurement. GUI and native bundle checks run in CI.
+
+
+## 2026-11-28 — 0.10.0.dev0 event exports and frozen job geometry
+
+Operator reported one visible export (Little Dippers) from an approximately
+50-team run, plus inconsistent sizing/overlap under a fixed capture setup. No
+field job/log report was supplied, so the exact state on that machine is not
+established. Reproduced two concrete code failures: Completed depended on a
+protected master while the visible archive could be absent, and publication
+required hard links on destination volumes. Old outputs were also nested in
+per-team directories, making the Completed root misleading.
+
+Completed JPEGs now live directly in the configured archive. A Completed status
+requires a byte-verified visible copy. Missing copies, including legacy receipts,
+restore from local masters without resending consumed consumer deliveries. Changed
+external files remain untouched and show Export blocked; other teams continue.
+Archive and consumer directories must be separate. Atomic publication uses hard
+links or exclusive platform rename (Apple RENAME_EXCL, Linux RENAME_NOREPLACE,
+Windows non-replacing rename), never streaming a visible partial JPEG or an
+unsafe check-then-overwriting rename. Job saves and manual rendering use the same
+publication helper. Native constants were checked against Apple xnu and Linux
+UAPI source headers. Actual removable/network media still needs field validation.
+
+The preview now creates a persisted capture-space reference: median opaque width,
+common floor plane, and top-band width/height. The fixed-camera workflow uses
+floor-to-top coordinates rather than each file's reflection height. Every team
+uses one source pitch and row-separation basis. The operator's reference overlap
+is honored without per-team maximum-head-width overrides. Ordinary queue selection
+and retries cannot recalibrate. Another Preview team or Use selected team as job
+reference deliberately resets it. A job reference survives offline preview folders.
+Opaque alpha >=192 supplies fitting cores, falling back to >=16 when necessary;
+original pixels and full source bounds remain intact in rendering. Head grids
+center independently of asymmetric poses, with bounds clamping for wide athletes.
+
+The shared size reference can shrink for width/top/waist safety. Shorter teams
+are no longer independently enlarged to a per-team 3/4 minimum. This deliberately
+replaces the 0.9 normalization behavior in response to the consistency complaint.
+One common pixel scale still applies to every athlete within a team. The 3/4
+preference remains informational when inconsistent with natural stature or fixed
+rows; there is no new athlete-approval gate. Fast mode still invokes no face model.
+
+Added Open completed folder and an explicit Completed path in the header. Rebuild
+all exports (no printing) creates a new batch folder, retains old files, increments
+team versions and omits consumer deliveries; explicit Start remains required.
+Rebuild selected team keeps its intentional delivery/printing behavior. An
+image-free ZIP production report includes CSV/JSON summaries, exact errors,
+master/export existence, scale/pitch/row spacing, job settings and recent logs.
+This is the evidence path for diagnosing a specific event without uploading photos.
+
+The UI dispatches queued work promptly and backs idle production checks off to
+ten seconds; independent inventory monitoring remains ten seconds. No new runtime
+dependencies, source-image edits or changes to other VolumePilot modules.
+
+Added event regressions performing 50 full-resolution JPEG renders and archive/
+print copies with hard links disabled on the simulated destination volume. The
+batch restores 49 missing archive files from masters with no repeat render/print,
+keeps one shared source pitch/row separation, tolerates simultaneous UI inventory
+merges, and processes a later valid team despite a new invalid-alpha team. Separate
+tests cover resumed receipts with one new team, export-only whole-job rebuilds,
+fixed geometry under pose/height/noise changes, shared capture size, publication
+races/no-overwrite, hardlink-free initial job saving and image-free diagnostics.
+Local 209-test preflight passed with expected platform/display skips before the
+last reference-floor refinements; focused reference/publication checks pass after
+those refinements. Final CI counts, real GUI exercise and arm64 package are recorded
+in PR #4. Private customer samples remain local; no photographs or private renders
+are committed or sent to CI. Representative templates/event appearance and the
+operator's actual failure reasons still require field verification/report evidence.
+
+Final refinements: overlap now obeys the preview-width percentage without a proxy
+head-width floor overriding the slider. Group-size reductions apply after fitting
+for both width-bound and framing-bound teams. Added direct regressions for both.
+Deliberate rebuilds use unique version tokens, preventing a stale saved job from
+reusing an earlier rebuild receipt. A stale-job changed-settings render regression
+covers that path. Ordinary legacy integer rebuild tokens remain readable.

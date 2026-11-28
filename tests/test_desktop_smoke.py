@@ -164,6 +164,7 @@ class DesktopSmokeTests(unittest.TestCase):
                 front_bottom = max(p.head.bottom for p in app.view.analysis.layout.placements if p.row == len(app.view.analysis.layout.row_counts) - 1)
                 self.assertAlmostEqual(front_bottom - before_bottom, 150)
                 self.assertGreaterEqual(app.view.analysis.layout.framing["minimum_front_fraction"], 0.5 - 1e-7)
+                self.assertIn('Preview changed', app.status.get())
                 app.center_guides.set(False)
                 app._draw_panorama()
                 self.assertEqual(len(app.canvas.find_withtag("center-guide")), 0)
@@ -176,6 +177,24 @@ class DesktopSmokeTests(unittest.TestCase):
                 self.assertIn("1 complete", app.summary.get())
                 self.assertEqual(len(list((folder / "Upload").glob("*.jpg"))), 1)
                 self.assertEqual(len(list((folder / "Samples").glob("*.jpg"))), 1)
+                self.assertIsNotNone(app.session.job['composition_reference'])
+                reference = dict(app.session.job['composition_reference'])
+                original_output = Path(app.session.job['output'])
+                app.rebuild_all_exports()
+                rebuilt_output = Path(app.session.job['output'])
+                self.assertNotEqual(original_output, rebuilt_output)
+                self.assertFalse(app.monitoring)
+                with patch("pilot_teambuilder.app.ProductionEngine",
+                           side_effect=lambda state: ProductionEngine(state, NoDetector())):
+                    app.toggle_monitor()
+                    wait_for(lambda: len(list(rebuilt_output.glob('*.jpg'))) == 1
+                             and any(t.get('production', {}).get('state') == 'Completed' for t in app.session.job['teams']))
+                    app.stop_monitor()
+                    wait_for(lambda: not app.production_busy)
+                self.assertEqual(app.session.job['composition_reference'], reference)
+                self.assertEqual(len(list(original_output.glob('*.jpg'))), 1)
+                self.assertEqual(len(list((folder / 'Samples').glob('*.jpg'))), 1)
+                self.assertEqual(len(list((folder / 'Upload').glob('*.jpg'))), 1)
                 self.assertFalse(failures, failures)
                 capture = os.environ.get("TEAMBUILDER_UI_CAPTURE")
                 if capture:

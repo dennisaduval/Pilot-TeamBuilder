@@ -20,6 +20,7 @@ class Measurement:
     issues: tuple[str, ...] = ()
     method: str = "reviewed-manual"
     cache_hit: bool = False
+    core: Rect | None = None
 
 
 class MeasurementCache:
@@ -38,16 +39,19 @@ class MeasurementCache:
     def measure(self, entry, detector, disk_cache, refresh=False, *, min_confidence=0.8, relaxed_heads=False, transparency=False):
         signature = self.signature(entry.path)
         if transparency:
-            key = (signature, "alpha-top-v1")
+            key = (signature, "alpha-top-v2")
             if not refresh and key in self.entries:
                 self.entries.move_to_end(key)
                 return replace(self.entries[key], cache_hit=True)
             with load_png(entry.path) as source:
                 with source.image.getchannel("A") as alpha:
+                    with alpha.point([0] * 192 + [255] * 64) as opaque:
+                        opaque_bounds = opaque.getbbox()
                     with alpha.point([0] * 16 + [255] * 240) as solid:
                         bounds = solid.getbbox() or tuple(vars(source.body).values())
                         left, top, right, bottom = bounds
-                        height = max(1, (bottom - top) * 0.14)
+                        core = Rect(*(opaque_bounds or bounds))
+                        height = max(1, core.height * 0.14)
                         with solid.crop((left, top, right, min(bottom, int(top + height + 1)))) as band:
                             upper = band.getbbox()
                         hx = left + (upper[0] + upper[2]) / 2 if upper else (left + right) / 2
@@ -55,7 +59,7 @@ class MeasurementCache:
                         hx = min(max(hx, source.body.left + half), source.body.right - half)
                         anchor = Rect(hx - half, top, hx + half, min(source.body.bottom, top + height))
                 result = Measurement(source.image.size, source.body, source.sha256, anchor,
-                                     method="alpha-top-v1")
+                                     method="alpha-top-v2", core=core)
                 if self.asset_sink:
                     self.asset_sink(entry.path, source)
                 if self.signature(entry.path) != signature:

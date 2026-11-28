@@ -1,4 +1,4 @@
-# TeamBuilder 0.11 — automatic team production
+# TeamBuilder 0.12 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -85,6 +85,12 @@ athlete size (25–300%), and visible **Team up/down** and **Team left/right** o
 in 1/8-inch steps. **Center guides** show the artwork horizontal center and the
 placement-area vertical center, plus the orange foreground cover reference;
 guides never appear in exported images.
+For three-or-more-row teams, spacing, hero formation and offsets use a separate
+saved large-team style; the scope label reads **3+ row layout defaults**. Smaller
+teams retain their own job defaults. Overall size and placement area remain common
+to the job. Job setup can disable the separate style. Initial large-team values
+follow the approved three-row preview: 3.85 head spacing, 1.25-head row separation,
+9% overlap and +0.25-inch vertical offset. Existing CSV/manual rows are unchanged.
 Area controls remain under Advanced. **Auto**
 follows the selected CSV exactly; requested/manual rows are explicit per-team
 exceptions. Layout edits reuse geometry and thumbnail caches. Pending edits
@@ -165,6 +171,21 @@ thumbnails or image caches are included. This report identifies the actual failu
 without manually examining every athlete.
 
 ## Automatic measurements and exceptions
+
+**Completed folder versus delivery folders:** ordinary processing sends the one
+finished JPEG to the configured upload/sample folders. If folders are configured
+after a team finished, Start now sends its existing JPEG without rebuilding it.
+**Rebuild all exports (no printing)** is comparison-only and intentionally skips
+both destinations. To send those finished versions, choose **Job → Send completed
+teams (missing deliveries only)**, then Start. This releases omitted copies while
+retaining done receipts, including files already consumed by a printer. It uses
+the finished JPEG; rebuild edited previews first. Unavailable/conflicting folders
+show **Delivery pending** and keep the verified Completed JPEG intact. Other teams
+continue. New named upload/sample fields retain their roles even if one is blank.
+
+Copy publication is serialized per team/destination across running app instances.
+An interrupted sending receipt remains protected if it may already have printed;
+the Send action does not bypass that protection or replace an unrelated file.
 
 Each PNG is decoded once for measurements and cached for production rendering.
 On Mac, the bundled offline Vision helper finds faces/eyes; disk caching survives

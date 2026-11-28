@@ -14,6 +14,7 @@ from .manifests import inventory, load_manifest, manifest_from_data
 from .model import CompositionSettings
 from .publication import publish_exclusive
 from .rows import validate_rows
+from .styles import LARGE_DEFAULTS, default_large_style, large_style_applies, validate_large_style
 
 
 def fingerprint(data) -> str:
@@ -39,7 +40,8 @@ def new_job(incoming: Path, name: str | None = None, *, allow_empty=False) -> di
     return {
         "schema_version": 1,
         "hotfolder_mode": True,
-        "framing_version": 7,
+        "framing_version": 8,
+        'large_team_style': default_large_style(),
         'composition_reference': None,
         "name": name or incoming.name,
         "incoming": str(incoming),
@@ -162,6 +164,11 @@ def validate_job(job: dict, base_dir: Path, *, for_production=False):
             raise ValueError("Invalid team in saved job.")
         if type(team.get("preview_only", False)) is not bool:
             raise ValueError("Invalid preview-only team flag.")
+        request = team.get('delivery_request')
+        if request is not None and (not isinstance(request, dict) or set(request) != {'token', 'rebuild_nonce'}
+                                    or not isinstance(request.get('token'), str) or not request['token']
+                                    or type(request.get('rebuild_nonce')) not in (str, int)):
+            raise ValueError('Invalid completed-team delivery request.')
         manifest = manifest_from_data(team["manifest"], base_dir, require_sources=not team.get("preview_only", False))
         if team.get("requested_rows") is not None:
             requested_distribution(sum(not e.excluded for e in manifest.entries), team["requested_rows"], ())
@@ -189,8 +196,13 @@ def validate_job(job: dict, base_dir: Path, *, for_production=False):
         raise ValueError("Invalid common job scale.")
     CompositionSettings(**job.get("job_settings", {})).validate()
     validate_reference(job.get('composition_reference'))
+    validate_large_style(job.get('large_team_style'))
     if not isinstance(job.get("routes", []), list) or any(not isinstance(p, str) or not p for p in job.get("routes", [])):
         raise ValueError("Invalid delivery folders.")
+    folders = job.get('delivery_folders')
+    if folders is not None and (not isinstance(folders, dict) or set(folders) != {'upload', 'samples'}
+                                or any(not isinstance(v, str) for v in folders.values())):
+        raise ValueError('Invalid upload/sample folder settings.')
     source_roots = [Path(job["incoming"]).resolve()] + [Path(t["manifest"]["source_folder"]).resolve() for t in job["teams"]]
     for target in [job["output"], *job.get("routes", [])]:
         if any(Path(target).resolve().is_relative_to(source) for source in source_roots):
@@ -274,7 +286,9 @@ def upgrade_job(job):
             if isinstance(preset, dict):
                 preset.setdefault('hybrid_placement', 1.0)
                 preset.setdefault('head_spacing_ratio', 1.65)
-    result["framing_version"] = 7
+    if result.get('framing_version', 0) < 8:
+        result.setdefault('large_team_style', default_large_style())
+    result["framing_version"] = 8
     result.setdefault('composition_reference', None)
     result.setdefault("preview_team_source", "")
     result.setdefault("relaxed_detection", True)
@@ -297,7 +311,26 @@ def prepare_export_rebuild(job):
         team['archive_only_nonce'] = nonce
         team.pop('production', None)
         team.pop('edited_completed', None)
+        team.pop('delivery_request', None)
     validate_job(result, Path.cwd(), for_production=True)
+    return result
+
+
+def prepare_completed_delivery(job):
+    """Queue only finished versions, without rendering or resetting done receipts."""
+    from uuid import uuid4
+
+    result = deepcopy(job)
+    validate_job(result, Path.cwd(), for_production=True)
+    if not result.get('routes'):
+        raise ValueError('Choose an upload and/or sample-print folder in Job setup first.')
+    teams = [t for t in result['teams'] if not t.get('preview_only')
+             and t.get('production', {}).get('state') == 'Completed']
+    if not teams:
+        raise ValueError('No completed teams are available. Finish or rebuild the team first.')
+    for team in teams:
+        team['delivery_request'] = {'token': uuid4().hex, 'rebuild_nonce': team.get('rebuild_nonce', 0)}
+        team.pop('archive_only_nonce', None)
     return result
 
 
@@ -331,8 +364,14 @@ class ReviewSession:
         return next(e for e in self.manifest["athletes"] if e["id"] == identity)
 
     def settings(self, values: dict):
-        candidate = {**self.job.get("job_settings", {}), **values}
+        scoped = bool(self.job['teams'] and large_style_applies(self.job, self.team))
+        general = {k: v for k, v in values.items() if not scoped or k not in LARGE_DEFAULTS}
+        candidate = {**self.job.get("job_settings", {}), **general}
         CompositionSettings(**candidate).validate()
+        if scoped:
+            profile = {**self.job['large_team_style']['settings'], **{k: values[k] for k in LARGE_DEFAULTS if k in values}}
+            validate_large_style({'enabled': True, 'settings': profile})
+            self.job['large_team_style']['settings'] = profile
         self.job["job_settings"] = deepcopy(candidate)
         for team in self.job["teams"]:
             team["manifest"]["settings"] = deepcopy(candidate)

@@ -77,6 +77,30 @@ size/position, manual edits or completed export/print receipts. Use Preview team
 to tune the new controls; use **Rebuild all exports (no printing)** to deliberately
 create a new batch of completed JPEGs. Upgrading alone does not resend printing.
 
+## Large-team job style (0.12)
+
+The approved three-row target uses a wider group with tighter vertical rows. Its
+starting preferences are saved separately for teams with **three or more rows**:
+head spacing 3.85 face widths, row separation 1.25 heads, upper-body overlap 9%,
+vertical offset +0.25 in, horizontal offset 0, hero step 0.125 in and edge cap 0.5 in.
+These are style settings derived from the operator's corrected preview, not fixed
+athlete sizes or a new row-count algorithm. Standard fitting still maximizes the
+common team scale within width/top/waist constraints; source pixels stay intact.
+
+Selecting a large team loads its style into the existing controls. Editing layout
+spacing, V or positioning changes the job's 3+ row style; it cannot replace the
+one/two-row defaults. Overall group size, placement rectangle and foreground cover
+line remain common job settings. The scope label identifies the active defaults.
+Counts follow the selected CSV, requested rows or explicit manual rows after
+exclusions. If these change the number of rows, the appropriate style is selected
+automatically. Job setup can disable this behavior to use shared defaults instead.
+
+The initial values reproduce the approved control settings, not a guaranteed
+pixel match to the supplied flattened JPEG. Original extracted sources and the
+job's measured geometry determine the final result. The 42-athlete and larger
+synthetic tests verify common scale, head bounds, width filling and deterministic
+placement. Exact photographic appearance still needs a rebuild on the event Mac.
+
 When face-centered spacing is disabled, the reference freezes source-space pitch
 and row separation as in 0.10. Overlap is a fraction of the preview's median opaque
 width. Head proxies use the same reference band. The common floor

@@ -24,6 +24,7 @@ from .rendering import TemplateCache, composite_subject, render
 from .review import fingerprint, requested_distribution, upgrade_job
 from .rows import RowTable
 from .sources import load_png
+from .styles import effective_settings, large_style_applies
 from .templates import select_templates
 
 
@@ -119,6 +120,7 @@ class DesktopEngine:
         team = job["teams"][job["selected_team"]]
         row_csv = job.get("row_csv")
         return fingerprint({"team": team, "settings": job.get("job_settings"),
+                            'large_team_style': job.get('large_team_style'),
                             "reference": job.get('composition_reference'),
                             "templates": [job.get(k) for k in ("templates", "background", "foreground")],
                             "csv": MeasurementCache.signature(Path(row_csv)) if row_csv else None})
@@ -129,12 +131,13 @@ class DesktopEngine:
         data = dict(team["manifest"])
         if job.get("job_settings"):
             data["settings"] = dict(job["job_settings"])
-        manifest = manifest_from_data(data, Path.cwd())
         table = RowTable.load(
             Path(job["row_csv"])
             if job["row_csv"]
             else Path(__file__).parent / "data/row_counts.csv"
         )
+        data['settings'] = effective_settings(job, team, table)
+        manifest = manifest_from_data(data, Path.cwd())
         count = sum(not e.excluded for e in manifest.entries)
         if team.get("requested_rows") is not None and count:
             table = RowTable({count: requested_distribution(count, team["requested_rows"], ())})
@@ -170,6 +173,7 @@ class DesktopEngine:
                 reference=reference,
             )
             result.report['timings']['reference_prepare_seconds'] = reference_seconds
+            result.report['settings_scope'] = 'three-or-more-rows' if large_style_applies(job, team, table) else 'job'
         finally:
             self.measurements.asset_sink = sink
         for record in result.report["athletes"]:

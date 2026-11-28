@@ -147,6 +147,7 @@ class TeamBuilderApp:
         self.athlete_count = tk.StringVar(root, "0")
         self.requested_rows = tk.StringVar(root, "Auto")
         self.distribution = tk.StringVar(root, "—")
+        self.settings_scope = tk.StringVar(root, 'Job-wide settings')
         self.center_guides = tk.BooleanVar(root, True)
         self.setup_summary = tk.StringVar(root, "Choose hotfolder → Preview team → Set job defaults → Start when ready")
         self.monitor_caption = tk.StringVar(root, "Start automatic processing")
@@ -249,6 +250,7 @@ class TeamBuilderApp:
                                 ('Use selected team as job reference', self.reset_job_reference),
                                 ('Save production report…', self.save_production_report),
                                 ('Rebuild all exports (no printing)', self.rebuild_all_exports),
+                                ('Send completed teams (missing deliveries only)', self.send_completed_teams),
                                 ("Rebuild selected team", self.rebuild_selected)):
             menu.add_command(label=label, command=self._guard(callback))
         menu_button.configure(menu=menu)
@@ -426,7 +428,7 @@ class TeamBuilderApp:
                         command=self._draw_panorama).pack(side="right")
         tools = self.layout_tools = ttk.Frame(page)
         tools.pack(fill="x", pady=(8, 0))
-        ttk.Label(tools, text="Job-wide settings", style="Sub.TLabel").pack(side="left")
+        ttk.Label(tools, textvariable=self.settings_scope, style="Sub.TLabel").pack(side="left")
         ttk.Button(tools, text="Reset placement", command=self._guard(self.reset_placement)).pack(side="right", padx=5)
         ttk.Button(tools, text="Reset automatic fit", command=self._guard(self.fit_largest)).pack(side="right", padx=5)
         ttk.Button(tools, text="Fix a detection / placement…", command=self.show_review).pack(side="right")
@@ -492,7 +494,7 @@ class TeamBuilderApp:
             self.session.request_rows(None if value == "Auto" else int(value))
         finally:
             self._sync_rows()
-        self.request_view()
+        self._load_team()
 
     def _composition_tab(self):
         page = self._scroll_tab("Advanced")
@@ -635,6 +637,12 @@ class TeamBuilderApp:
         if job.get('composition_reference'):
             self.setup_summary.set(self.setup_summary.get() + '  ·  Job sizing reference: ' + job['composition_reference']['team_name'])
         self.setup_summary.set(self.setup_summary.get() + '\nCompleted panoramas: ' + job['output'])
+        folders = job.get('delivery_folders')
+        if folders:
+            self.setup_summary.set(self.setup_summary.get() + '  ·  Upload: ' + (folders['upload'] or 'off')
+                                   + '  ·  Samples: ' + (folders['samples'] or 'off'))
+        else:
+            self.setup_summary.set(self.setup_summary.get() + f"  ·  Delivery folders: {len(job.get('routes', []))}")
 
     def _autosave(self):
         if not self.session:
@@ -680,7 +688,8 @@ class TeamBuilderApp:
         )
         routes = job.get("routes", [])
         for index, (key, label, is_file) in enumerate(fields, 1):
-            default = (routes[0] if routes else "") if key == "upload" else ((routes[1] if len(routes) > 1 else "") if key == "samples" else job.get(key, ""))
+            default = (job.get('delivery_folders', {}).get(key, (routes[0] if routes else '') if key == 'upload' else (routes[1] if len(routes) > 1 else ''))
+                       if key in ('upload', 'samples') else job.get(key, ''))
             variable = variables[key] = tk.StringVar(dialog, default)
             ttk.Label(page, text=label).grid(row=index, column=0, sticky="w", pady=5)
             ttk.Entry(page, textvariable=variable, width=56).grid(row=index, column=1, sticky="ew", padx=10)
@@ -710,14 +719,16 @@ class TeamBuilderApp:
         marker = tk.BooleanVar(dialog, job.get("require_ready", False))
         relaxed = tk.BooleanVar(dialog, job.get("relaxed_detection", True))
         hybrid = tk.BooleanVar(dialog, bool(job.get("job_settings", {}).get("hybrid_placement", 1)))
+        large = tk.BooleanVar(dialog, job.get('large_team_style', {}).get('enabled', True))
         quiet = tk.StringVar(dialog, str(job.get("settle_seconds", 20)))
         ttk.Checkbutton(page, text="Player PNGs keep their original size (automatic height sorting; not template dimensions)", variable=retained).grid(row=11, column=0, columnspan=3, sticky="w", pady=4)
         ttk.Checkbutton(page, text="Face-centered spacing with automatic silhouette fallback (recommended)", variable=hybrid).grid(row=12, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(page, text="Require team.ready file after copying (strongest transfer protection)", variable=marker).grid(row=13, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Label(page, text="Wait after last folder change (seconds)").grid(row=14, column=0, sticky="w")
-        ttk.Spinbox(page, textvariable=quiet, from_=2, to=3600, increment=1, width=8).grid(row=14, column=1, sticky="w", padx=10)
-        ttk.Label(page, text="Set spacing and size on the preview. All teams reuse its job reference and fit safely inside the design. Start automatic processing when ready.", style="Sub.TLabel", wraplength=750).grid(row=15, column=0, columnspan=3, sticky="w", pady=8)
-        ttk.Label(page, textvariable=feedback, foreground="#92400E", wraplength=750).grid(row=16, column=0, columnspan=3, sticky="w")
+        ttk.Checkbutton(page, text="Use separate spacing defaults for teams with three or more rows", variable=large).grid(row=13, column=0, columnspan=3, sticky="w", pady=4)
+        ttk.Checkbutton(page, text="Require team.ready file after copying (strongest transfer protection)", variable=marker).grid(row=14, column=0, columnspan=3, sticky="w", pady=4)
+        ttk.Label(page, text="Wait after last folder change (seconds)").grid(row=15, column=0, sticky="w")
+        ttk.Spinbox(page, textvariable=quiet, from_=2, to=3600, increment=1, width=8).grid(row=15, column=1, sticky="w", padx=10)
+        ttk.Label(page, text="Preview a small team and a large team to set their spacing. Normal processing sends upload/sample copies. Export-only rebuilds skip both folders.", style="Sub.TLabel", wraplength=750).grid(row=16, column=0, columnspan=3, sticky="w", pady=8)
+        ttk.Label(page, textvariable=feedback, foreground="#92400E", wraplength=750).grid(row=17, column=0, columnspan=3, sticky="w")
         def save_setup():
             try:
                 candidate = deepcopy(job)
@@ -726,10 +737,13 @@ class TeamBuilderApp:
                 if Path(candidate["incoming"]).resolve() != Path(job["incoming"]).resolve():
                     raise ValueError("Choose a different hotfolder from the main screen to start another job.")
                 candidate["routes"] = list(dict.fromkeys(variables[k].get().strip() for k in ("upload", "samples") if variables[k].get().strip()))
+                candidate['delivery_folders'] = {k: variables[k].get().strip() for k in ('upload', 'samples')}
                 candidate["retained_capture"] = retained.get()
                 candidate["relaxed_detection"] = relaxed.get()
                 candidate.setdefault("job_settings", {})["transparency_mode"] = 1.0
                 candidate["job_settings"]["hybrid_placement"] = float(hybrid.get())
+                from .styles import default_large_style
+                candidate.setdefault('large_team_style', default_large_style())['enabled'] = large.get()
                 candidate["require_ready"] = marker.get()
                 candidate["settle_seconds"] = float(quiet.get())
                 from .rows import RowTable
@@ -762,7 +776,7 @@ class TeamBuilderApp:
             except (ValueError, OSError) as error:
                 feedback.set(str(error))
         buttons = ttk.Frame(page)
-        buttons.grid(row=17, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        buttons.grid(row=18, column=0, columnspan=3, sticky="e", pady=(12, 0))
         ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="left", padx=8)
         ttk.Button(buttons, text="Save & preview", style="Primary.TButton", command=save_setup).pack(side="left")
         page.columnconfigure(1, weight=1)
@@ -868,6 +882,7 @@ class TeamBuilderApp:
         self.session.team.pop("production", None)
         self.session.team.pop("edited_completed", None)
         self.session.team.pop('archive_only_nonce', None)
+        self.session.team.pop('delivery_request', None)
         self.session.touch()
         self._autosave()
         self.request_view(True)
@@ -886,6 +901,17 @@ class TeamBuilderApp:
             self.request_view()
             self.status.set('All teams queued in a new Completed batch. Start automatic processing; uploads/printing will not be resent.')
 
+    def send_completed_teams(self):
+        if self.session:
+            from .review import prepare_completed_delivery
+            self.stop_monitor()
+            self._flush_live()
+            self.session.job = prepare_completed_delivery(self.session.job)
+            self.session.touch()
+            self._autosave()
+            self._update_setup_summary()
+            self.status.set('Finished JPEGs queued for missing upload/sample deliveries. Start processing when ready. Edited previews must be rebuilt first; consumed prints are not resent.')
+
     def _update_queue(self):
         job = self.session.job
         ids = {str(i) for i in range(len(job["teams"]))}
@@ -903,7 +929,7 @@ class TeamBuilderApp:
         if job["teams"]:
             self.teams.selection_set(str(job["selected_team"]))
         done = sum(bool(t["exports"]) or t.get("production", {}).get("state") == "Completed" for t in job["teams"])
-        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked'} for t in job["teams"])
+        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked', 'Delivery pending'} for t in job["teams"])
         count = sum(not t.get("preview_only") for t in job["teams"])
         self.summary.set(f"{count} teams · {done} complete · {held} need attention")
         return done, held
@@ -990,7 +1016,7 @@ class TeamBuilderApp:
                         done, held = self._accept_job_update(updated)
                         if self.monitoring:
                             self.status.set(f"Watching hotfolder · {done} complete · {held} need attention")
-                        pending = any(s.get('state') in {'Queued', 'Restoring export', 'Recovering finished master'} for s in result['statuses'].values())
+                        pending = any(s.get('state') in {'Queued', 'Restoring export', 'Recovering finished master', 'Delivery queued'} for s in result['statuses'].values())
                         self.production_next = monotonic() + (0.05 if pending else 10.0)
                     if self.deferred_exclusions:
                         pending, self.deferred_exclusions = self.deferred_exclusions, []
@@ -1240,7 +1266,9 @@ class TeamBuilderApp:
         if not self.session.job["teams"]:
             return
         self.title.set(self.session.manifest["team_name"])
-        values = asdict(CompositionSettings()) | self.session.manifest.get("settings", {}) | self.session.job.get("job_settings", {})
+        from .styles import effective_settings, large_style_applies
+        values = asdict(CompositionSettings()) | effective_settings(self.session.job, self.session.team)
+        self.settings_scope.set('3+ row layout defaults' if large_style_applies(self.session.job, self.session.team) else 'Job defaults (1–2 rows)')
         self.loading_form = True
         try:
             for key, var in self.values.items():

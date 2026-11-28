@@ -934,3 +934,47 @@ instead of allowing body adaptation to cancel them. Added a 0.05-step regression
 The actual synthetic desktop capture caught correction buttons clipped by the old
 fixed-height layout notebook after adding a control. Let the notebook request its
 natural content height and added a GUI visibility assertion for those buttons.
+
+## 2026-11-28 — 0.12.0.dev0, large-team style and completed delivery
+
+Field feedback: most teams looked good and speed was acceptable; the large
+three-row example needed the operator's adjusted wider/tighter-row appearance.
+Dennis explicitly confirmed the app screenshot as the target rather than the
+standalone automatic JPEG. Missing upload/sample copies were also reported.
+
+Added a separate per-job style for three-or-more-row compositions, seeded from the
+approved controls: head spacing 3.85, row separation 1.25 heads, overlap 9%, Y +0.25
+in, X 0, hero step 0.125 in and edge cap 0.5 in. Current controls edit that scope
+when a large team is selected; smaller-team spacing is preserved. Size/placement
+area remain job-wide. Row counts derive from the CSV/requested/manual rows after
+exclusions. Job setup offers opt-out; migration 8 adds the style once while keeping
+existing settings, references, corrections and completed receipts. The regular
+common-scale fitter, cached measurements and native detector are reused.
+
+Code review reproduced a delivery gap: already-completed teams never considered
+destinations configured later. The earlier comparison command also intentionally
+omitted both destinations, including upload (not just printing). Neither fact
+alone establishes the specific field-run cause without its production report.
+Completed teams now fill pending configured routes from the verified master, one
+team per tick, without another image decode/detection/render. An explicit Send
+completed teams action can release previously omitted comparison deliveries.
+Done receipts, consumed prints, ambiguous sending receipts and untracked target
+files remain protected. Delivery failures preserve the completed archive and
+produce a concrete pending state while other work continues. Header/status text
+exposes configured folders and export-only behavior. Upload/sample role fields
+remain distinct when one is blank.
+
+New per-destination SQLite leases prevent concurrent running instances from
+publishing the same consumer copy. Leases survive interruption, are reclaimed
+only when the prior process is gone, and are cleared on orderly worker shutdown.
+The existing sending/done ledger still protects the publish/consume crash window.
+No source-image edits or new runtime dependencies were added.
+
+Regressions cover late route configuration, exact existing-JPEG reuse, explicit
+release of comparison omissions, persistence, consumed-print suppression, failed
+destinations and unrelated later work, ambiguous/untracked files, concurrent
+instances, style scoping/opt-out/migration, requested/manual/excluded row changes,
+42-athlete width fitting and 64/100-athlete common-scale bounds. Actual GUI checks
+exercise large/small control scoping and sending a completed batch without a new
+render. The 50-team production regression remains. Final checks/artifact revision
+are recorded in PR #4 after the build finishes. Customer images remain private.

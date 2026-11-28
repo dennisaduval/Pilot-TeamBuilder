@@ -196,6 +196,18 @@ class DesktopSmokeTests(unittest.TestCase):
                 self.assertEqual(len(list((folder / 'Samples').glob('*.jpg'))), 1)
                 self.assertEqual(len(list((folder / 'Upload').glob('*.jpg'))), 1)
                 self.assertFalse(failures, failures)
+                app.send_completed_teams()
+                self.assertFalse(app.monitoring, 'Sending finished JPEGs still requires explicit Start')
+                with patch('pilot_teambuilder.app.ProductionEngine',
+                           side_effect=lambda state: ProductionEngine(state, NoDetector())), \
+                     patch('pilot_teambuilder.production.ProductionEngine._render_master',
+                           side_effect=AssertionError('Sending completed JPEGs must not render again')):
+                    app.toggle_monitor()
+                    wait_for(lambda: len(list((folder / 'Upload').glob('*.jpg'))) == 2
+                             and len(list((folder / 'Samples').glob('*.jpg'))) == 2)
+                    app.stop_monitor()
+                    wait_for(lambda: not app.production_busy)
+                self.assertFalse(failures, failures)
                 app.preview_tabs.select(0)
                 root.update()
                 for button in app.layout_tools.winfo_children():
@@ -216,6 +228,39 @@ class DesktopSmokeTests(unittest.TestCase):
                 app.close()
                 if app.production_worker:
                     app.production_worker.thread.join(3)
+                app.worker.thread.join(3)
+
+    def test_large_team_controls_keep_small_team_defaults(self):
+        import tkinter as tk
+
+        from pilot_teambuilder.app import TeamBuilderApp
+        from pilot_teambuilder.review import new_job
+        from pilot_teambuilder.synthetic import athletes, write_sources
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            write_sources(folder / 'Incoming/Large', athletes(42))
+            write_sources(folder / 'Incoming/Small', athletes(5))
+            job = new_job(folder / 'Incoming')
+            root = tk.Tk()
+            app = TeamBuilderApp(root, folder / 'state', job)
+            try:
+                self._wait_live(root, app, lambda: app.view is not None and app.view.analysis.layout is not None)
+                self.assertIn('3+', app.settings_scope.get())
+                self.assertEqual(float(app.values['head_spacing_ratio'].get()), 3.85)
+                app._live_change('head_spacing_ratio', '3.6', .05)
+                self._wait_live(root, app, lambda: app.session.job['large_team_style']['settings']['head_spacing_ratio'] == 3.6
+                                and app.view.analysis.report['settings']['head_spacing_ratio'] == 3.6)
+                self.assertEqual(app.session.job['job_settings']['head_spacing_ratio'], 1.65)
+                small = next(i for i, t in enumerate(app.session.job['teams']) if t['manifest']['team_name'] == 'Small')
+                app.teams.selection_set(str(small))
+                app.select_team()
+                self._wait_live(root, app, lambda: app.view is not None and app.view.analysis.report['team_name'] == 'Small')
+                self.assertEqual(float(app.values['head_spacing_ratio'].get()), 1.65)
+                self.assertIn('1–2', app.settings_scope.get())
+            finally:
+                app.session.dirty = False
+                app.close()
                 app.worker.thread.join(3)
 
     def test_saved_job_preview_correction_and_export_flow(self):

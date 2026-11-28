@@ -105,6 +105,7 @@ class ProductionEngine:
         self.db.execute("CREATE TABLE IF NOT EXISTS teams (key TEXT PRIMARY KEY, state TEXT, output TEXT, receipt TEXT, message TEXT, owner TEXT, pid INTEGER)")
         self.db.execute("CREATE TABLE IF NOT EXISTS routes (key TEXT, destination TEXT, state TEXT, PRIMARY KEY(key,destination))")
         self.db.execute("CREATE TABLE IF NOT EXISTS identities (content_key TEXT PRIMARY KEY, ledger_key TEXT NOT NULL)")
+        self.db.execute('CREATE TABLE IF NOT EXISTS delivery_locks (key TEXT PRIMARY KEY, owner TEXT, pid INTEGER)')
         self.db.commit()
         self.owner = uuid4().hex
         self.scanner = StableFolders()
@@ -113,6 +114,8 @@ class ProductionEngine:
 
     def close(self):
         self.db.execute("UPDATE teams SET state='interrupted' WHERE owner=? AND state='processing'", (self.owner,))
+        self.db.commit()
+        self.db.execute('DELETE FROM delivery_locks WHERE owner=?', (self.owner,))
         self.db.commit()
         self.engine.close()
         self.db.close()
@@ -144,10 +147,30 @@ class ProductionEngine:
         self.db.commit()
         return row
 
-    def _deliver(self, key, output, destination, digest):
+    def _claim_delivery(self, lock):
+        self.db.execute('BEGIN IMMEDIATE')
+        row = self.db.execute('SELECT owner,pid FROM delivery_locks WHERE key=?', (lock,)).fetchone()
+        if row and row[0] != self.owner and process_alive(row[1]):
+            self.db.rollback()
+            return False
+        self.db.execute('INSERT OR REPLACE INTO delivery_locks VALUES (?,?,?)', (lock, self.owner, os.getpid()))
+        self.db.commit()
+        return True
+
+    def _deliver(self, key, output, destination, digest, *, release_omitted=False):
+        lock = fingerprint((key, str(Path(destination) / output.name)))
+        if not self._claim_delivery(lock):
+            raise OSError('Another running app is delivering this image; waiting for its receipt.')
+        try:
+            self._deliver_once(key, output, destination, digest, release_omitted=release_omitted)
+        finally:
+            self.db.execute('DELETE FROM delivery_locks WHERE key=? AND owner=?', (lock, self.owner))
+            self.db.commit()
+
+    def _deliver_once(self, key, output, destination, digest, *, release_omitted=False):
         target = Path(destination) / output.name
         record = self.db.execute("SELECT state FROM routes WHERE key=? AND destination=?", (key, str(target))).fetchone()
-        if record and record[0] in {"done", 'omitted'}:
+        if record and (record[0] == 'done' or (record[0] == 'omitted' and not release_omitted)):
             return  # A printer may already have consumed it. Never send twice.
         if record and record[0] == "sending":
             if target.is_file() and file_hash(target) == digest:
@@ -183,6 +206,28 @@ class ProductionEngine:
         finally:
             if temporary:
                 Path(temporary).unlink(missing_ok=True)
+
+    def _delivery_plan(self, job, team, key, master, receipt):
+        request = team.get('delivery_request', {})
+        requested = (request.get('rebuild_nonce') == team.get('rebuild_nonce', 0)
+                     and bool(request.get('token')) and request.get('token') != receipt.get('delivery_request'))
+        if receipt.get('archive_only') and not requested:
+            return [], False
+        pending = []
+        for destination in dict.fromkeys(job.get('routes', [])):
+            target = str(Path(destination) / master.name)
+            row = self.db.execute('SELECT state FROM routes WHERE key=? AND destination=?', (key, target)).fetchone()
+            if row is None or row[0] not in {'done', 'omitted'} or (row[0] == 'omitted' and requested):
+                pending.append(destination)
+        return pending, requested
+
+    @staticmethod
+    def _delivery_notice(job, receipt):
+        if receipt.get('archive_only'):
+            return 'Export-only rebuild: upload and printing were not resent. Use Job → Send completed teams to deliver unsent copies.'
+        if not job.get('routes'):
+            return 'Completed JPEG ready. No upload or sample-print folders are configured.'
+        return f"Finished JPEG delivered to {len(set(job['routes']))} configured folder(s). Previously consumed printing is not resent."
 
     def _source_hash(self, path):
         from .measurements import MeasurementCache
@@ -221,6 +266,7 @@ class ProductionEngine:
             "version": __version__, "files": files, "manifest": team["manifest"],
             "rows": team.get("requested_rows"), "review_hashes": team.get("review_hashes"),
             "settings": job.get("job_settings"), "scale": job.get("base_scale"),
+            'large_team_style': job.get('large_team_style'),
             'composition_reference': job.get('composition_reference'),
             "canvas": job.get("capture_canvas"), "retained": job.get("retained_capture", True), "relaxed": job.get("relaxed_detection", True),
             "output": job["output"], "routes": job.get("routes", []),
@@ -423,12 +469,42 @@ class ProductionEngine:
                     statuses[source] = {'state': 'Export blocked', 'master': str(protected), 'key': key, 'message': str(error)}
                     self._log('export_blocked', team=folder.name, message=str(error))
                     continue
+                pending, requested = self._delivery_plan(job, team, key, protected, receipt)
+                if pending:
+                    status = {'state': 'Delivery queued', 'master': str(protected), 'output': str(protected),
+                              'published_output': str(published), 'key': key, 'message': '',
+                              'render_signature': receipt.get('signature'), 'layout_summary': receipt.get('layout_summary', {})}
+                    if key in self.retries and monotonic() < self.retries[key]:
+                        statuses[source] = dict(status, state='Delivery pending', message=previous[3] or 'Waiting to retry the delivery folder.')
+                        continue
+                    if worked and not recovered_here:
+                        statuses[source] = status
+                        continue
+                    worked = True
+                    try:
+                        for destination in pending:
+                            self._deliver(key, protected, destination, receipt['sha256'], release_omitted=requested)
+                        if requested:
+                            receipt['archive_only'] = False
+                            receipt['delivery_request'] = team['delivery_request']['token']
+                        self._state(key, 'completed', protected, receipt)
+                        self.retries.pop(key, None)
+                        self._log('completed_delivered', team=folder.name, destinations=pending, rendered_again=False)
+                    except (OSError, ValueError) as error:
+                        self._state(key, 'completed', protected, receipt, str(error))
+                        self.retries[key] = monotonic() + 30
+                        statuses[source] = dict(status, state='Delivery pending', message=str(error))
+                        self._log('delivery_pending', team=folder.name, message=str(error))
+                        continue
+                elif requested:
+                    receipt['archive_only'] = False
+                    receipt['delivery_request'] = team['delivery_request']['token']
+                    self._state(key, 'completed', protected, receipt)
                 statuses[source] = {"state": "Completed", "output": str(protected), "published_output": str(published),
                                     "master": str(protected), "key": key, "message": "",
                                     'layout_summary': receipt.get('layout_summary', {}),
                                     'render_signature': receipt.get('signature'),
-                                    "notice": ('Export-only rebuild: upload and printing were not resent.' if receipt.get('archive_only') else
-                                               ("Recovered local image uses current settings. Previous deliveries were not resent." if receipt.get("recovered_from_current_settings") and receipt.get("delivered_sha256") != receipt["sha256"] else ""))}
+                                    "notice": ("Recovered local image uses current settings. Previous deliveries were not resent. " if receipt.get("recovered_from_current_settings") and receipt.get("delivered_sha256") != receipt["sha256"] else '') + self._delivery_notice(job, receipt)}
                 if receipt.get("base_scale") and job.get("base_scale") is None and not job.get("job_settings", {}).get("transparency_mode"):
                     job["base_scale"] = receipt["base_scale"]
                 if receipt.get("capture_canvas") and not job.get("capture_canvas"):
@@ -474,7 +550,7 @@ class ProductionEngine:
                 statuses[source] = {"state": "Completed", "output": str(master), "published_output": receipt["published_output"], "master": str(master), "key": key, "message": "",
                                     'layout_summary': receipt.get('layout_summary', {}),
                                     'render_signature': receipt.get('signature'),
-                                    'notice': 'Export-only rebuild: upload and printing were not resent.' if archive_only else ''}
+                                    'notice': self._delivery_notice(job, receipt)}
                 self._log("completed", team=folder.name, output=str(master), published_output=str(published),
                           layout_summary=receipt.get('layout_summary'), archive_only=archive_only,
                           measurement_timings=receipt.get("measurement_timings"), render_timings=receipt.get("render_timings"), source_cache_hits=receipt.get("source_cache_hits", 0))

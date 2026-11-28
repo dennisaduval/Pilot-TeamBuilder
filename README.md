@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.11.0.dev0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.12.0.dev0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -22,6 +22,18 @@ required. Incoming proportions stay intact and one scale applies to the whole te
 Center heroes paint last; face anchors descend at each outward position. Head
 spacing defaults to 1.65 typical face widths and upper-body overlap to 15%.
 Selected defaults provide an explicit fallback for missing color templates.
+
+Teams with three or more rows have a separate saved job style: initially 3.85 face
+widths, 1.25-head row separation, 9% upper-body overlap and a ¼-inch downward move,
+based on the approved large-team preview. Editing their layout controls preserves
+one/two-row spacing. Group size and placement area remain shared. Job setup can
+disable the separate style; CSV row counts and proportional safety fitting remain.
+
+Completed teams pick up newly configured delivery folders without rendering again.
+**Job → Send completed teams (missing deliveries only)** releases copies omitted
+by a comparison-only rebuild. Already delivered/consumed prints remain protected.
+Normal Start sends configured copies; export-only rebuilds still skip both upload
+and sample folders. The app shows configured folders and pending delivery failures.
 
 **Save & preview** keeps production paused. Select a preview-team folder, tune
 job defaults, then explicitly **Start automatic processing** when ready. A preview

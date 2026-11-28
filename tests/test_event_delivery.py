@@ -86,6 +86,22 @@ class EventDeliveryTests(unittest.TestCase):
         self.assertEqual(len(list(printer.glob('*.jpg'))), 2)
         self.assertTrue(all(s['state'] == 'Completed' for s in result['statuses'].values()), result['statuses'])
 
+    def test_production_reuses_decoded_templates_across_teams(self):
+        templates = Path(self.job['templates'])
+        expected = {templates / 'Team Background_default.jpg', templates / 'Team Foreground_default.png'}
+        opened = []
+        original = Image.open
+        def count(path, *args, **kwargs):
+            if isinstance(path, (str, Path)) and Path(path) in expected:
+                opened.append(Path(path))
+            return original(path, *args, **kwargs)
+        job = self.job
+        with patch('PIL.Image.open', side_effect=count):
+            for tick in range(4):
+                job = self.engine.tick(job, now=tick)['job']
+        self.assertEqual(len(opened), 2, 'Each template should decode once for the batch, not twice per team')
+        self.assertEqual(set(opened), expected)
+
     def test_deliberate_batch_rebuild_exports_to_a_new_folder_without_upload_or_printing(self):
         job = self.job
         for tick in range(4):

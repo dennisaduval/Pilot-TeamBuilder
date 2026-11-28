@@ -856,3 +856,17 @@ for both width-bound and framing-bound teams. Added direct regressions for both.
 Deliberate rebuilds use unique version tokens, preventing a stale saved job from
 reusing an earlier rebuild receipt. A stale-job changed-settings render regression
 covers that path. Ordinary legacy integer rebuild tokens remain readable.
+
+Production-cache follow-up: final production views were requesting thumbnail
+layers before every full render, evicting the full-size two-layer cache. They now
+prepare full-size templates directly and reuse them across teams. A two-team
+regression observes only two template decodes for the whole batch. Timing logs
+include reference preparation and template preparation separately. No additional
+cache budget or dependency was added. The final suite contains 214 cases plus the
+existing actual GUI pass; exact platform results and artifact links are in PR #4.
+
+Completed receipts expose their render signature so the UI can distinguish a
+changed preview from its previously exported JPEG. Reports include the current UI
+status and last production error as well as team records. Legacy jobs sharing an
+archive/consumer folder remain openable; production setup requires separating
+those destinations before automatic archive restoration can safely start.

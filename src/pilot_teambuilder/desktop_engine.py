@@ -6,6 +6,7 @@ from math import ceil, sqrt
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
 from threading import Thread
+from time import perf_counter
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
@@ -17,6 +18,7 @@ from .detection_cache import DetectionCache
 from .identification import JobProfile, draw_right_footer
 from .manifests import manifest_from_data
 from .measurements import MeasurementCache
+from .model import ART_SIZE
 from .render_sources import RenderSourceCache
 from .rendering import TemplateCache, composite_subject, render
 from .review import fingerprint, requested_distribution, upgrade_job
@@ -139,6 +141,7 @@ class DesktopEngine:
         sink = self.measurements.asset_sink
         if not preview and manifest.settings.transparency_mode:
             self.measurements.asset_sink = self.render_sources.prime
+        reference_started = perf_counter()
         try:
             reference = job.get('composition_reference') if manifest.settings.transparency_mode else None
             validate_reference(reference)
@@ -157,6 +160,7 @@ class DesktopEngine:
                                             retained_capture=job.get('retained_capture', True),
                                             capture_canvas=job.get('capture_canvas'))
                     reference = reference_from_report(measured.report, manifest.source_folder)
+            reference_seconds = perf_counter() - reference_started
             result = analyze_team(
                 manifest, table, self.detector, self.disk, refresh, self.measurements,
                 retained_capture=job.get("retained_capture", True),
@@ -165,6 +169,7 @@ class DesktopEngine:
                 relaxed_heads=job.get("relaxed_detection", True),
                 reference=reference,
             )
+            result.report['timings']['reference_prepare_seconds'] = reference_seconds
         finally:
             self.measurements.asset_sink = sink
         for record in result.report["athletes"]:
@@ -183,6 +188,7 @@ class DesktopEngine:
         template_ready = False
         template_versions = []
         layers = None
+        template_started = perf_counter()
         try:
             bg, fg, variant = select_templates(job, team)
             template_names = f"{variant.title()} · {bg.name} + {fg.name}"
@@ -191,12 +197,13 @@ class DesktopEngine:
                 MeasurementCache.signature(fg),
             ]
             layers = (
-                self.templates.load(bg, False, (1440, 480)),
-                self.templates.load(fg, True, (1440, 480)),
+                self.templates.load(bg, False, (1440, 480) if preview else ART_SIZE),
+                self.templates.load(fg, True, (1440, 480) if preview else ART_SIZE),
             )
             template_ready = True
         except (OSError, ValueError) as error:
             template_issue = str(error)
+        result.report['timings']['template_prepare_seconds'] = perf_counter() - template_started
         panorama = None
         if result.layout is not None and preview:
             panorama = Image.new("RGBA", (1560, 480), "#0B1F3A")

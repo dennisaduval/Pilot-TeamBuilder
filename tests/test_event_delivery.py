@@ -184,7 +184,7 @@ class FiftyTeamBatchTests(unittest.TestCase):
                     summaries = [json.loads(r[0])['layout_summary'] for r in engine.db.execute("SELECT receipt FROM teams WHERE state='completed'")]
                     self.assertTrue(all(s['spacing']['face_anchors'] > 0 for s in summaries))
                     self.assertTrue(all(s['spacing']['method'] == 'face-and-upper-body-v1' for s in summaries))
-                    self.assertTrue(all(.8 * s['spacing']['base_pitch'] <= s['source_pitch'] <= 1.2 * s['spacing']['base_pitch']
+                    self.assertTrue(all(.8 * s['spacing']['base_pitch'] - 1e-7 <= s['source_pitch'] <= 1.2 * s['spacing']['base_pitch'] + 1e-7
                                         for s in summaries))
                     self.assertEqual(job['composition_reference']['source'], str(preview))
                     for path in sorted(output.glob('*.jpg'))[1:]:

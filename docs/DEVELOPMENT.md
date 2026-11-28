@@ -926,3 +926,7 @@ Vision accuracy, cold analysis speed and final appearance still need validation
 on the production Mac with representative source PNGs/templates. Torso profiles
 remain silhouettes rather than anatomical shoulder landmarks; props connected
 to the body and unusual poses may need an override or a future pose adapter.
+
+Control refinement: torso adjustments blend toward the overlap target rather than
+replacing head pitch. This keeps small Head spacing slider changes responsive
+instead of allowing body adaptation to cancel them. Added a 0.05-step regression.

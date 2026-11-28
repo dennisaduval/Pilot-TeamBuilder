@@ -20,14 +20,16 @@ def row_spacing(rows, settings):
     for row in rows:
         widths = [a.torso.width for a in row if a.torso is not None]
         target = median(widths) * (1 - settings.overlap_fraction) if widths else base
-        pitch = min(base * 1.2, max(base * 0.8, target))
+        # Blend toward torso overlap instead of replacing the head preference.
+        # Otherwise small slider edits can be exactly cancelled by adaptation.
+        pitch = base + min(base * .2, max(-base * .2, (target - base) * .5))
         distances = []
         for left, right in zip(row, row[1:]):
             desired = pitch
             if left.torso is not None and right.torso is not None:
                 span = left.torso.right - left.anchor[0] + right.anchor[0] - right.torso.left
                 desired = max(face_width, span) * (1 - settings.overlap_fraction)
-            distance = min(pitch * 1.1, max(pitch * 0.9, desired))
+            distance = pitch + min(pitch * .1, max(-pitch * .1, (desired - pitch) * .35))
             if left.face is not None and right.face is not None:
                 clearance = left.face.right - left.anchor[0] + right.anchor[0] - right.face.left + face_width * 0.15
                 distance = max(distance, clearance)

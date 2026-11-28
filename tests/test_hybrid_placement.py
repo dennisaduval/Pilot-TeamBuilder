@@ -82,15 +82,17 @@ class HybridGeometryTests(unittest.TestCase):
         wide = compose(anchored(7, 160), RowTable({7: (7,)}), self.settings)
         self.assertLess(narrow.source_pitch, wide.source_pitch)
         for layout in (narrow, wide):
-            self.assertGreaterEqual(layout.source_pitch, layout.spacing['base_pitch'] * .8)
-            self.assertLessEqual(layout.source_pitch, layout.spacing['base_pitch'] * 1.2)
+            self.assertGreaterEqual(layout.source_pitch, layout.spacing['base_pitch'] * .8 - 1e-7)
+            self.assertLessEqual(layout.source_pitch, layout.spacing['base_pitch'] * 1.2 + 1e-7)
 
     def test_spacing_and_overlap_controls_have_separate_effects(self):
         people, table = anchored(5, 105), RowTable({5: (5,)})
         base = compose(people, table, self.settings)
         spaced = compose(people, table, replace(self.settings, head_spacing_ratio=2.5))
+        small_step = compose(people, table, replace(self.settings, head_spacing_ratio=1.7))
         overlapped = compose(people, table, replace(self.settings, overlap_fraction=.5))
         self.assertGreater(spaced.source_pitch, base.source_pitch)
+        self.assertGreater(small_step.source_pitch, base.source_pitch)
         self.assertLess(overlapped.source_pitch, base.source_pitch)
 
     def test_face_clearance_overrides_excessive_requested_overlap(self):

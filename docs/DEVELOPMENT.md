@@ -870,3 +870,59 @@ changed preview from its previously exported JPEG. Reports include the current U
 status and last production error as well as team records. Legacy jobs sharing an
 archive/consumer folder remain openable; production setup requires separating
 those destinations before automatic archive restoration can safely start.
+
+## 2026-11-28 — 0.11.0.dev0, face-centered event spacing
+
+Dennis confirmed all teams exported in the latest field batch. Review of its 55
+flattened JPEGs showed that the fixed 0.10 source pitch produced different visual
+overlap across ages/poses. Approved direction: face anchors plus bounded central
+upper-body overlap, retaining automatic fallback, original proportions and exports.
+
+Implemented optional eye midpoints in the native Vision helper/coordinate contract
+and durable cache. Existing rectangle-only cache records remain readable; the
+changed helper hash invalidates native results. Helper identity hashes are memoized
+by file version. The original macOS 13 deployment target and CPU retry remain.
+
+New hybrid measurements operate on the already-decoded source: reliable face/eye
+anchor, separately measured hair bounds, a median central upper-body alpha profile,
+and an 18-KiB transient alpha coverage grid. These grids are bounded by the existing
+256-entry measurement cache and are never written into jobs, reports or layouts.
+No face is selected arbitrarily from multiple detections. Missing/uncertain faces,
+native failures and unavailable native helpers use explicit nonblocking fallbacks.
+Manual head boxes override the detector and changing them invalidates that entry.
+
+The pure spacing adapter derives pitch from median face width and job head spacing,
+allows 20% row adaptation and 10% neighbor adaptation, and enforces face clearance.
+Face/eye anchors define the inverted V; hair bounds only constrain the envelope.
+Alpha coverage in paint order triggers at most three small corrective retries,
+with common group fitting on each attempt. Severe residual coverage is actionable
+review; detection uncertainty by itself is not. Original source bounds/pixels and
+one common team scale remain intact. The preview's saved size/floor reference and
+existing framing limits are reused. Fallback-only mode retains 0.10 geometry and
+honors the new head-spacing multiplier relative to its default.
+
+The main UI exposes Head spacing and Upper-body overlap, explains automatic
+fallback in setup/details, and makes optional head correction accessible without
+requiring approval. Framing migration 7 enables the new default once and preserves
+explicit opt-out, corrections, references and completed receipts. Existing JPEGs
+remain unchanged until a deliberate rebuild; export-only whole-batch rebuild is
+the recommended comparison path. Production summaries retain spacing decisions.
+
+Validation includes synthetic pose/age/tilt/bow cases, every CSV count plus 64/100,
+face coverage correction, alpha-profile robustness, proportional deterministic
+placement, disk-cache restart/invalidation, warm edits without PNG decoding or
+detection, fallback/error paths, manual correction and full JPEG delivery/restart.
+The existing 50-team full-resolution integration now exercises face-centered
+placement including multi-row teams, archive/print routing and missing-export
+restoration without printing twice. Final suite/GUI/native build outcomes belong
+in the PR record after checks complete.
+
+Private real-photo layout comparisons use approximate hand-marked observations on
+44 supplied PNGs across four teams, alongside alpha-only and face-only variants.
+These comparisons assess layout geometry, not native detection accuracy or speed.
+Customer photos, private observations and generated renders stay out of GitHub/CI.
+The flattened batch cannot establish actual per-athlete masks/landmarks. Actual
+Vision accuracy, cold analysis speed and final appearance still need validation
+on the production Mac with representative source PNGs/templates. Torso profiles
+remain silhouettes rather than anatomical shoulder landmarks; props connected
+to the body and unusual poses may need an override or a future pose adapter.

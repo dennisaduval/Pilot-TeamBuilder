@@ -294,6 +294,7 @@ class ProductionEngine:
                     'layout_summary': {'scale': view.analysis.layout.global_scale,
                                        'source_pitch': view.analysis.layout.source_pitch,
                                        'source_row_separation': view.analysis.layout.source_row_separation,
+                                       'spacing': view.analysis.layout.spacing,
                                        'rows': view.analysis.layout.row_counts, 'framing': view.analysis.layout.framing},
                     "base_scale": job.get("base_scale"), "capture_canvas": job.get("capture_canvas"),
                     "signature": view.review_signature, "measurement_timings": view.analysis.report["timings"],

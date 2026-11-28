@@ -139,7 +139,7 @@ class EventDeliveryTests(unittest.TestCase):
 
 
 class FiftyTeamBatchTests(unittest.TestCase):
-    def test_fifty_real_renders_deliver_and_resume_with_fixed_job_geometry(self):
+    def test_fifty_real_renders_deliver_and_resume_with_face_centered_job_style(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             incoming = root / 'Incoming'
@@ -158,7 +158,8 @@ class FiftyTeamBatchTests(unittest.TestCase):
             with Image.new('RGBA', (900, 300)) as image:
                 image.save(templates / 'Team Foreground_default.png')
             before = {str(p): file_hash(p) for p in incoming.rglob('*.png')}
-            engine = ProductionEngine(root / 'state', NoDetector())
+            from test_hybrid_placement import FaceDetector
+            engine = ProductionEngine(root / 'state', FaceDetector())
             scanner = InventoryScanner()
             output = Path(job['output'])
             link = os.link
@@ -181,8 +182,10 @@ class FiftyTeamBatchTests(unittest.TestCase):
                     self.assertEqual(len(list(output.glob('*.jpg'))), 50)
                     self.assertEqual(len(list((root / 'Print').glob('*.jpg'))), 50)
                     summaries = [json.loads(r[0])['layout_summary'] for r in engine.db.execute("SELECT receipt FROM teams WHERE state='completed'")]
-                    self.assertEqual(len({s['source_pitch'] for s in summaries}), 1)
-                    self.assertEqual(len({s['source_row_separation'] for s in summaries}), 1)
+                    self.assertTrue(all(s['spacing']['face_anchors'] > 0 for s in summaries))
+                    self.assertTrue(all(s['spacing']['method'] == 'face-and-upper-body-v1' for s in summaries))
+                    self.assertTrue(all(.8 * s['spacing']['base_pitch'] <= s['source_pitch'] <= 1.2 * s['spacing']['base_pitch']
+                                        for s in summaries))
                     self.assertEqual(job['composition_reference']['source'], str(preview))
                     for path in sorted(output.glob('*.jpg'))[1:]:
                         path.unlink()

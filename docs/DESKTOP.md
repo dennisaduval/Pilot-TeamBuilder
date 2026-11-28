@@ -1,4 +1,4 @@
-# TeamBuilder 0.10 — automatic team production
+# TeamBuilder 0.11 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -79,7 +79,8 @@ shows specific error text, not just a generic review flag. Reliable detections
 require no individual approval. A failed team displays every source in a labeled
 source overview instead of a blank preview; this is not a finished composite.
 
-The **Layout** sliders set job-wide row separation, inverted-V step, athlete overlap (15% initially),
+The **Layout** sliders set job-wide row separation, inverted-V step, head spacing
+(1.65 face widths initially), upper-body overlap (15% initially),
 athlete size (25–300%), and visible **Team up/down** and **Team left/right** offsets
 in 1/8-inch steps. **Center guides** show the artwork horizontal center and the
 placement-area vertical center, plus the orange foreground cover reference;
@@ -89,22 +90,24 @@ follows the selected CSV exactly; requested/manual rows are explicit per-team
 exceptions. Layout edits reuse geometry and thumbnail caches. Pending edits
 invalidate export until the new preview is ready.
 
-Fast transparency placement is the default. Athlete PNGs remain intact: the foreground hides lower bodies. There is no crop
+Face-centered placement with automatic silhouette fallback is the default. Athlete PNGs remain intact: the foreground hides lower bodies. There is no crop
 checkbox and athletes are not clipped to the placement rectangle. Only the outer
 24 × 8 artwork boundary limits rendered pixels, protecting the identification strip.
 
 The center athlete is the hero. Slots are assigned tallest-first, center-out, and
 painted outside-first so the hero appears in front. Each successive outward slot
-has a lower silhouette top. The center-to-edge cap distributes the slope across
+has a lower face/eye anchor. The center-to-edge cap distributes the slope across
 all slots, avoiding a flat outer section. Even rows share the two center heights,
 with the taller center painting last. Exact incoming pixel scales are retained;
 no athlete is individually enlarged, shrunk or stretched. Under the confirmed
-fixed-capture workflow, the silhouette's top coordinate supplies the height rank.
+fixed-capture workflow, anatomical face position supplies the height rank when
+available; silhouette top is the explicit fallback.
 
-The preview supplies one frozen capture-space width, floor plane and top-band size
-for the entire job. **Athlete overlap** is based on that reference width, so another
-team's poses or faint reflections cannot silently change its source-space pitch.
-Row spacing uses the same reference band. The reference is saved with the job and
+The preview supplies one saved capture-space size/floor reference for the entire
+job. Head spacing uses typical face width; a central upper-body profile adjusts
+overlap within limits. Full arm/prop width does not establish the spacing. Hair and
+bows count toward fitting but do not establish the V. Face measurements are cached;
+slider edits do not rerun detection. The reference is saved with the job and
 appears in the header. **Job → Use selected team as job reference** deliberately
 replaces it; choosing a different Preview team also resets it.
 
@@ -133,10 +136,9 @@ bodies extend behind the foreground. **Reset placement** clears selected-team of
 and job X/Y offsets, preserving other edits and completed receipts. **Reset automatic
 fit** restores 100% group size while keeping the saved job reference.
 
-Existing jobs migrate once to fast transparency placement and a visible hero step,
-preserving corrections and delivery history. Placement is based on alpha geometry,
-not anatomical head detection: bows, hair, raised arms and stray extraction pixels
-can affect ordering. Use similar poses/clothing and the optional correction tools
+Existing jobs migrate once to face-centered spacing, preserving corrections and
+delivery history. Missed/uncertain detections use silhouette geometry automatically.
+Use similar poses/clothing and the optional correction tools
 where needed. The foreground determines visible body length; there is no lower-body
 crop. Center guides never appear in finished JPEGs.
 
@@ -164,18 +166,21 @@ without manually examining every athlete.
 
 ## Automatic measurements and exceptions
 
-Fast mode decodes each PNG once to get alpha bounds, a top-band center and a
-relative height rank. It never invokes Vision, requests a head box or rejects an
-athlete for face confidence. The small top band is a placement guide, not a claimed
-anatomical head measurement. Body overlap is intentional, so fast mode does not
-hold teams on speculative face-obstruction tests. It cannot certify face visibility
-or discover a multi-person source; use optional face mode when that verification
-is required. No sources are silently omitted.
+Each PNG is decoded once for measurements and cached for production rendering.
+On Mac, the bundled offline Vision helper finds faces/eyes; disk caching survives
+app restarts. Zero/multiple detections, confidence below 0.35 and native failures
+fall back to silhouette placement and produce understandable detail warnings.
+The operator does not have to approve every head. No source is silently omitted.
 
-Disable **Fast placement from transparency** in Job setup for the previous face-based
-workflow. Its single-face confidence threshold and sampled face-coverage checks
-remain available. The default relaxed face threshold is 0.5. Manual head corrections,
-height ranks, exclusions, row/slot assignment and offsets remain non-destructive.
+A small cached alpha grid checks whether later athletes cover detected central
+faces. Up to three bounded geometry retries loosen spacing before review. Severe
+remaining coverage can require attention. This is an approximate visibility check;
+it does not certify every photographic result. See [fitting rules](FITTING.md).
+
+Disable **Face-centered spacing with automatic silhouette fallback** in Job setup
+to use only the saved transparency reference. Manual head corrections, height ranks,
+exclusions, row/slot assignment and offsets remain non-destructive. The correction
+pane is optional; dragging a corrected head box applies it without an approval step.
 
 Invalid/duplicate PNGs, changed fixed-capture canvas geometry, missing/ambiguous
 templates and unavailable destinations still have concrete recovery messages.
@@ -245,7 +250,8 @@ previous deliveries were unchanged. External files are never overwritten. See
 processing it cancels/finishes the current unit safely, applies the edit, then resumes
 a watcher that was already running. Setup does not auto-start. Editing an already
 completed composition requires deliberate **Rebuild selected team** for a new export.
-Fast transparency mode hides anatomical head-confirmation controls.
+Transparency-only mode hides head tools; face-centered mode offers optional drag
+correction without a head-confirmation requirement.
 
 An interrupted print publication can be ambiguous: if the published file is gone,
 it might already have printed. That case is held for operator resolution rather

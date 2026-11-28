@@ -11,6 +11,7 @@ from PIL import Image
 
 from pilot_teambuilder.composition import compose
 from pilot_teambuilder.desktop_engine import DesktopEngine
+from pilot_teambuilder.detection import DetectionUnavailable
 from pilot_teambuilder.model import CompositionSettings, Corrections
 from pilot_teambuilder.production import ProductionEngine
 from pilot_teambuilder.review import new_job, upgrade_job
@@ -22,7 +23,7 @@ from pilot_teambuilder.synthetic import athletes, write_sources
 class NoDetector:
     @property
     def identity(self):
-        raise AssertionError("Transparency mode must not resolve a face model")
+        raise DetectionUnavailable("No native detector on this computer")
 
     def detect(self, _image):
         raise AssertionError("Transparency mode must not detect faces")
@@ -55,7 +56,7 @@ class FastPlacementTests(unittest.TestCase):
                 self.addCleanup(view.close)
                 self.assertIsNotNone(view.analysis.layout, view.analysis.report)
                 self.assertEqual(decode.call_count, 9)
-                self.assertEqual(view.analysis.report["placement_method"], "transparency")
+                self.assertEqual(view.analysis.report["placement_method"], "hybrid")
                 changed = deepcopy(self.job)
                 changed["job_settings"]["v_step_in"] = 0.15
                 updated = self.engine.view(changed, None)

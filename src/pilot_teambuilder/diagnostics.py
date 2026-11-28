@@ -20,6 +20,7 @@ def save_report(job, data_dir, destination, *, runtime=None):
         archive = status.get('published_output', '')
         master = status.get('master', '')
         layout = status.get('layout_summary', {})
+        spacing = layout.get('spacing', {})
         rows.append({'team': team['manifest']['team_name'],
                      'athletes': sum(not e.get('excluded', False) for e in team['manifest']['athletes']),
                      'state': status.get('state', 'Preview only' if team.get('preview_only') else 'Queued'),
@@ -28,10 +29,13 @@ def save_report(job, data_dir, destination, *, runtime=None):
                      'master': master, 'master_exists': bool(master and Path(master).is_file()),
                      'scale': layout.get('scale', ''), 'source_pitch': layout.get('source_pitch', ''),
                      'source_row_separation': layout.get('source_row_separation', ''),
+                     'face_anchors': spacing.get('face_anchors', ''),
+                     'fallback_anchors': spacing.get('fallback_anchors', ''),
+                     'obscured_faces': spacing.get('obscured_faces', ''),
                      'source': team['manifest']['source_folder']})
     summary = io.StringIO(newline='')
     fields = ('team', 'athletes', 'state', 'message', 'notice', 'export', 'export_exists', 'master', 'master_exists',
-              'scale', 'source_pitch', 'source_row_separation', 'source')
+              'scale', 'source_pitch', 'source_row_separation', 'face_anchors', 'fallback_anchors', 'obscured_faces', 'source')
     writer = csv.DictWriter(summary, fieldnames=fields)
     writer.writeheader()
     writer.writerows(rows)

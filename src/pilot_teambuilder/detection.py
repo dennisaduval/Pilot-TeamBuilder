@@ -21,6 +21,7 @@ ANALYSIS_EDGE = 1600
 class Face:
     box: Rect
     confidence: float
+    eyes: tuple[float, float] | None = None
 
 
 class DetectionUnavailable(RuntimeError):
@@ -41,7 +42,14 @@ def parse_faces(payload: dict, size: tuple[int, int]) -> tuple[Face, ...]:
         box = Rect(x, y, x + width, y + height)
         if not bounds.contains(box, tolerance=0.001) or not 0 <= confidence <= 1:
             raise ValueError("Face helper returned out-of-bounds geometry/confidence.")
-        result.append(Face(box, confidence))
+        eyes = raw.get("eyes")
+        if eyes is not None:
+            if (not isinstance(eyes, (tuple, list)) or len(eyes) != 2
+                    or any(type(v) not in (int, float) or not isfinite(v) for v in eyes)
+                    or not box.left <= eyes[0] <= box.right or not box.top <= eyes[1] <= box.bottom):
+                raise ValueError("Invalid eye midpoint from helper.")
+            eyes = tuple(eyes)
+        result.append(Face(box, confidence, eyes))
     return tuple(result)
 
 
@@ -51,12 +59,17 @@ class VisionDetector:
         root = Path(bundle) if bundle else Path(__file__).resolve().parents[2]
         self.helper = helper or root / "bin/TeamFaceDetector"
         self.cpu_only = cpu_only
+        self._identity_cache = None
 
     @property
     def identity(self) -> str:
         if platform.system() != "Darwin" or not self.helper.is_file():
             raise DetectionUnavailable("Mac face detector is unavailable; build the native helper or provide reviewed manual_head rectangles.")
-        digest = hashlib.sha256(self.helper.read_bytes()).hexdigest()
+        stat = self.helper.stat()
+        signature = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        if self._identity_cache is None or self._identity_cache[0] != signature:
+            self._identity_cache = (signature, hashlib.sha256(self.helper.read_bytes()).hexdigest())
+        digest = self._identity_cache[1]
         return f"vision-v1:{platform.mac_ver()[0]}:{digest}:cpu={self.cpu_only}"
 
     def detect(self, image: Image.Image) -> tuple[Face, ...]:
@@ -81,7 +94,8 @@ class VisionDetector:
                     return tuple(Face(Rect(f.box.left * image.width / size[0],
                                            f.box.top * image.height / size[1],
                                            f.box.right * image.width / size[0],
-                                           f.box.bottom * image.height / size[1]), f.confidence)
+                                           f.box.bottom * image.height / size[1]), f.confidence,
+                                      (f.eyes[0] * image.width / size[0], f.eyes[1] * image.height / size[1]) if f.eyes else None)
                                  for f in faces)
                 except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as error:
                     errors.append(type(error).__name__)

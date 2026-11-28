@@ -172,7 +172,7 @@ class DesktopSmokeTests(unittest.TestCase):
                 app.center_guides.set(True)
                 app._draw_panorama()
                 self.assertFalse(app.view.draft)
-                self.assertEqual(app.view.analysis.report["placement_method"], "transparency")
+                self.assertEqual(app.view.analysis.report["placement_method"], "hybrid")
                 self.assertEqual(len(app.view.analysis.layout.placements), 9)
                 self.assertIn("1 complete", app.summary.get())
                 self.assertEqual(len(list((folder / "Upload").glob("*.jpg"))), 1)

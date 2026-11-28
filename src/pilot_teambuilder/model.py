@@ -55,6 +55,10 @@ class Athlete:
     confidence: float = 1.0
     head_count: int = 1
     core: Rect | None = None  # Opaque placement envelope; raw source bounds stay intact.
+    anchor: tuple[float, float] | None = None  # Face center/eye line, in incoming pixels.
+    face: Rect | None = None
+    torso: Rect | None = None  # Central upper-body silhouette, excluding detached arms.
+    alpha_mask: object | None = None  # Small transient coverage grid, never serialized.
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,8 @@ class CompositionSettings:
     transparency_mode: float = 0.0  # 1 uses alpha placement; no face detector.
     overlap_fraction: float = 0.15
     foreground_line_in: float = 0.0  # 0 follows the placement area's bottom edge.
+    hybrid_placement: float = 0.0  # Face anchors with nonblocking silhouette fallback.
+    head_spacing_ratio: float = 1.65  # Typical face widths; one job-wide style control.
 
     def validate(self):
         if not all(isfinite(v) for v in vars(self).values()):
@@ -89,6 +95,10 @@ class CompositionSettings:
             raise ValueError("Foreground framing must be 0 or 1.")
         if self.transparency_mode not in (0, 1):
             raise ValueError("Transparency placement must be 0 or 1.")
+        if self.hybrid_placement not in (0, 1):
+            raise ValueError("Face-centered placement must be 0 or 1.")
+        if not 0.8 <= self.head_spacing_ratio <= 4:
+            raise ValueError("Head spacing must be between 0.8 and 4 face widths.")
         if not 0 <= self.overlap_fraction <= 0.6:
             raise ValueError("Athlete overlap must be between 0% and 60%.")
         if self.foreground_line_in and not (self.top_in + self.height_in / 2 - 0.125 < self.foreground_line_in <= 8):
@@ -124,6 +134,8 @@ class Placement:
     source_body: Rect
     source_visible: Rect | None = None
     fitting_body: Rect | None = None
+    anchor: tuple[float, float] | None = None
+    face: Rect | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +152,7 @@ class Layout:
     fit_notes: tuple[str, ...] = ()
     source_pitch: float | None = None
     source_row_separation: float | None = None
+    spacing: dict = field(default_factory=dict)
 
 
 class ReviewRequired(ValueError):

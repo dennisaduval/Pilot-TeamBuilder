@@ -401,8 +401,9 @@ class TeamBuilderApp:
         for index, (key, label, low, high, step, suffix) in enumerate((
             ("row_separation_heads", "Vertical row spacing", 0.5, 3.0, 0.125, " heads"),
             ("v_step_in", "Hero step per athlete", 0.0, 0.25, 0.025, " in"),
-            ("overlap_fraction", "Athlete overlap", 0, 50, 1, "%"),
+            ("head_spacing_ratio", "Head spacing", 0.8, 4, 0.05, " widths"),
             ("group_scale", "Job athlete size", 25, 300, 1, "%"),
+            ("overlap_fraction", "Upper-body overlap", 0, 50, 1, "%"),
             ("y_offset_in", "Team up / down", -4, 4, 0.125, " in"),
             ("x_offset_in", "Team left / right", -4, 4, 0.125, " in"),
         )):
@@ -420,7 +421,7 @@ class TeamBuilderApp:
             slider.pack(side="left", fill="x", expand=True, padx=10)
         framing = ttk.Frame(page)
         framing.pack(fill="x", pady=(4, 0))
-        ttk.Label(framing, text="Fast silhouette placement • foreground hides lower bodies", style="Sub.TLabel").pack(side="left")
+        ttk.Label(framing, text="Face-centered spacing • automatic silhouette fallback • foreground hides legs", style="Sub.TLabel").pack(side="left")
         ttk.Checkbutton(framing, text="Center guides", variable=self.center_guides,
                         command=self._draw_panorama).pack(side="right")
         tools = ttk.Frame(page)
@@ -496,7 +497,7 @@ class TeamBuilderApp:
     def _composition_tab(self):
         page = self._scroll_tab("Advanced")
         fields = (
-            ("head_spacing_in", "Head spacing (in)", 0.125),
+            ("head_spacing_ratio", "Head spacing (face widths)", 0.05),
             ("row_separation_heads", "Row separation (heads)", 0.125),
             ("v_step_in", "V step (in)", 0.025),
             ("v_max_drop_in", "V edge limit (in)", 0.125),
@@ -708,10 +709,10 @@ class TeamBuilderApp:
         retained = tk.BooleanVar(dialog, job.get("retained_capture", True))
         marker = tk.BooleanVar(dialog, job.get("require_ready", False))
         relaxed = tk.BooleanVar(dialog, job.get("relaxed_detection", True))
-        fast = tk.BooleanVar(dialog, bool(job.get("job_settings", {}).get("transparency_mode", 1)))
+        hybrid = tk.BooleanVar(dialog, bool(job.get("job_settings", {}).get("hybrid_placement", 1)))
         quiet = tk.StringVar(dialog, str(job.get("settle_seconds", 20)))
         ttk.Checkbutton(page, text="Player PNGs keep their original size (automatic height sorting; not template dimensions)", variable=retained).grid(row=11, column=0, columnspan=3, sticky="w", pady=4)
-        ttk.Checkbutton(page, text="Fast placement from transparency (recommended; skips face detection)", variable=fast).grid(row=12, column=0, columnspan=3, sticky="w", pady=4)
+        ttk.Checkbutton(page, text="Face-centered spacing with automatic silhouette fallback (recommended)", variable=hybrid).grid(row=12, column=0, columnspan=3, sticky="w", pady=4)
         ttk.Checkbutton(page, text="Require team.ready file after copying (strongest transfer protection)", variable=marker).grid(row=13, column=0, columnspan=3, sticky="w", pady=4)
         ttk.Label(page, text="Wait after last folder change (seconds)").grid(row=14, column=0, sticky="w")
         ttk.Spinbox(page, textvariable=quiet, from_=2, to=3600, increment=1, width=8).grid(row=14, column=1, sticky="w", padx=10)
@@ -727,7 +728,8 @@ class TeamBuilderApp:
                 candidate["routes"] = list(dict.fromkeys(variables[k].get().strip() for k in ("upload", "samples") if variables[k].get().strip()))
                 candidate["retained_capture"] = retained.get()
                 candidate["relaxed_detection"] = relaxed.get()
-                candidate.setdefault("job_settings", {})["transparency_mode"] = float(fast.get())
+                candidate.setdefault("job_settings", {})["transparency_mode"] = 1.0
+                candidate["job_settings"]["hybrid_placement"] = float(hybrid.get())
                 candidate["require_ready"] = marker.get()
                 candidate["settle_seconds"] = float(quiet.get())
                 from .rows import RowTable
@@ -1678,7 +1680,7 @@ class TeamBuilderApp:
             "Height order: " + ("available" if height else "needs measurement"),
         ]
         fast = bool(self.session.job.get("job_settings", {}).get("transparency_mode"))
-        if fast:
+        if fast and not self.session.job.get('job_settings', {}).get('hybrid_placement'):
             self.head_modes.pack_forget()
             self.confirm_head_button.pack_forget()
             self.head_help.configure(text="Fast placement uses transparency. No head approval is needed. Exclude or replace an incorrect source below.")
@@ -1687,9 +1689,13 @@ class TeamBuilderApp:
                 state = ["Excluded from the team. Restore this image to include it again."]
         else:
             self.head_modes.pack(fill="x", pady=6, before=self.head_help)
-            self.confirm_head_button.pack(fill="x", after=self.head_help)
-            self.head_help.configure(text="Drag a corrected head box if needed. Height/feet markers are optional overrides.")
-        self.athlete_status.set("\n".join(state + record.get("issues", [])))
+            self.head_help.configure(text="Placement is automatic; approval is not required. Drag a head box only to correct an error. Height/feet markers are optional.")
+            if fast:
+                self.confirm_head_button.pack_forget()
+                state[0] = 'Placement: ' + ('face-centered' if record.get('face') else 'silhouette fallback')
+            else:
+                self.confirm_head_button.pack(fill="x", after=self.head_help)
+        self.athlete_status.set("\n".join(state + record.get("issues", []) + record.get('warnings', [])))
 
     @staticmethod
     def _fit(image, canvas):
@@ -1806,7 +1812,7 @@ class TeamBuilderApp:
         return None
 
     def _portrait_press(self, event):
-        if not self.session or self.session.job.get("job_settings", {}).get("transparency_mode"):
+        if not self.session or (self.session.job.get("job_settings", {}).get("transparency_mode") and not self.session.job.get("job_settings", {}).get("hybrid_placement")):
             return
         if self.exporting:
             return
@@ -1822,7 +1828,7 @@ class TeamBuilderApp:
                 self.request_view()
 
     def _portrait_motion(self, event):
-        if not self.session or self.session.job.get("job_settings", {}).get("transparency_mode"):
+        if not self.session or (self.session.job.get("job_settings", {}).get("transparency_mode") and not self.session.job.get("job_settings", {}).get("hybrid_placement")):
             return
         if self.drag_start and self.portrait_map and self.mode.get() == "Head box":
             self.portrait.delete("drag")
@@ -1838,7 +1844,7 @@ class TeamBuilderApp:
             )
 
     def _portrait_release(self, event):
-        if not self.session or self.session.job.get("job_settings", {}).get("transparency_mode"):
+        if not self.session or (self.session.job.get("job_settings", {}).get("transparency_mode") and not self.session.job.get("job_settings", {}).get("hybrid_placement")):
             return
         end = self._source_point(event)
         if (

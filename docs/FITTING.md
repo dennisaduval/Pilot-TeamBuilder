@@ -8,7 +8,7 @@ An external preview is marked **Preview only** and never becomes a production
 candidate. Moving/deleting that external folder after setup does not block saved
 defaults or the watched teams; choose another preview when needed. A preview inside Incoming can be processed after Start like other teams.
 
-Set overlap, row spacing, hero step, group size and position against the preview.
+Set head spacing, upper-body overlap, row spacing, hero step, group size and position against the preview.
 These style settings are job-wide. Row CSV/manual row overrides determine the row
 counts. The explicitly selected preview supplies a saved capture-space reference.
 An ordinary processed team never silently replaces it. Size is shared and can
@@ -18,13 +18,13 @@ shrink for width/top/waist safety; shorter teams are not independently enlarged.
 | --- | --- |
 | Placement rectangle | 22 × 6 in: x = 1–23 in, y = ¾–6¾ in |
 | Front-row framing | Prefer waist-up to three-quarter length at the cover line, while retaining shared capture scale; shorter athletes may remain looser |
-| Shared source geometry | Preview median opaque width, floor plane and top-band dimensions; saved once for the job |
+| Shared source geometry | Preview size and floor plane saved once; face/upper-body measurements guide row spacing |
 | Foreground cover line | Placement-area bottom by default (6¾ in); Advanced accepts an explicit inch value, 0 follows the area bottom |
 | Multi-row size reference | Prefer 90% of the waist-up framing cap, before width/top constraints |
-| Single-row head position | Bottom of the lowest top band is ⅛ in above the rectangle's horizontal center guide |
-| Multiple-row head position | Same front-row anchor; upper/back top bands remain below the rectangle's top boundary |
+| Single-row head position | Bottom of the lowest measured head is ⅛ in above the rectangle's horizontal center guide |
+| Multiple-row head position | Same front-row anchor; all measured hair/head bounds remain below the rectangle's top boundary |
 | Horizontal fit | Maximize within the shared size reference and safety bounds; center the head grid, clamped to keep opaque bodies inside the box |
-| Hero formation | Center first by height rank, center painted last; top bands descend at every outward slot |
+| Hero formation | Center first by height rank, center painted last; eye/face anchors descend at every outward slot |
 | Proportions | One identical pixel-to-output scale for every included athlete; no individual resizing or stretching |
 | Lower bodies | Intact behind the foreground; only the outer artwork canvas limits rendered overflow |
 
@@ -34,9 +34,52 @@ or subject crops. The foreground still controls actual visible body length. Simi
 standing poses, clean extractions and unchanged capture scale are the intended input.
 Hair, bows, shadows, reflections and unusually bent poses can affect the estimate.
 
-The reference freezes source-space pitch and row separation. Overlap is a fraction
-of the preview's median opaque width; it is not recomputed from each new team's
-arms or bounding boxes. Head proxies use the same reference band. The common floor
+## Face-centered spacing (0.11)
+
+The Mac helper detects face rectangles and eye landmarks once per source version.
+Results persist on disk, keyed by content and helper identity. Changes to spacing,
+rows, hero step or group size reuse cached geometry. There is no cloud dependency
+and no new Python runtime dependency. Actual first-pass speed must be measured on
+the production Mac; synthetic detections are not a native performance benchmark.
+
+**Head spacing** is a multiplier of the team's median reliable face width, default
+1.65. This controls distance, not individual head size. A central upper-body alpha
+profile proposes overlap; detached elbows are excluded from its scanline runs.
+The row pitch may differ by 20% from the face-based preference, and adjacent gaps
+by 10% from that row pitch. Face clearance takes precedence. **Upper-body overlap**
+is a target for this central profile, not a promise that every garment/arm shares
+an exact percentage. Unusual props touching the torso can affect the profile.
+
+Eye midpoints anchor the V when both eyes are available; face centers with a
+40%-height vertical reference are the fallback. Hair/bow bounds are checked
+separately for top clearance. No athlete is resized independently. Equal-count
+rows retain half-pitch staggering; alternating counts remain centered. Row spacing
+uses 1.35 times the median face height as a representative head height.
+
+A small cached alpha grid checks face coverage in actual paint order. At most
+three retries can increase the requested head spacing by 15%, relax overlap by
+15 percentage points, and increase row separation by 25% for cross-row coverage.
+Every retry refits the entire team and preserves original raw bounds and inch
+offsets. Minor residual coverage is an informational note; more than 30% coverage
+of a reliable central face after correction requires review. This is an approximate
+alpha test, not a guarantee of photographic face visibility.
+
+Zero/multiple faces, confidence below 0.35, detector failure, or an unavailable
+native helper use an explicit, nonblocking silhouette fallback. No arbitrary face
+is chosen from several detections. Fallbacks appear in athlete details/report
+warnings. If no reliable face exists, the saved alpha reference remains in use;
+the Head spacing control scales that reference relative to the 1.65 default.
+Invalid PNGs, changed geometry and genuinely obstructed detected faces can still
+require attention. Manual head boxes override automatic geometry and are cached.
+
+Existing jobs migrate their placement preferences once without changing saved
+size/position, manual edits or completed export/print receipts. Use Preview team
+to tune the new controls; use **Rebuild all exports (no printing)** to deliberately
+create a new batch of completed JPEGs. Upgrading alone does not resend printing.
+
+When face-centered spacing is disabled, the reference freezes source-space pitch
+and row separation as in 0.10. Overlap is a fraction of the preview's median opaque
+width. Head proxies use the same reference band. The common floor
 plane estimates height from original capture coordinates instead of each file's
 reflection/canvas height. High-opacity bounds (alpha ≥192, falling back to ≥16 for
 translucent sources) define the placement core. Faint edge/reflection pixels remain

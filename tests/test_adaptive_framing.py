@@ -129,10 +129,10 @@ class AdaptiveFramingTests(unittest.TestCase):
                           'manifest': {'corrections': {'offsets_in': {'a': [0.125, 0]}}}}]}
         before = deepcopy(old)
         upgraded = upgrade_job(old)
-        self.assertEqual(upgraded['framing_version'], 6)
+        self.assertEqual(upgraded['framing_version'], 7)
         self.assertIsNone(upgraded['base_scale'])
         self.assertEqual(upgraded['teams'], before['teams'])
         self.assertEqual(upgraded['job_settings']['group_scale'], 0.92)
-        self.assertEqual(upgraded['template_presets'], before['template_presets'])
+        self.assertEqual(upgraded['template_presets']['custom']['overlap_fraction'], .5)
         self.assertEqual(upgrade_job(upgraded), upgraded)
         self.assertEqual(old, before)

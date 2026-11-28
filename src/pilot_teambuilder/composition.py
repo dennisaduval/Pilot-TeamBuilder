@@ -50,6 +50,14 @@ def compose(athletes: list[Athlete], table: RowTable,
             raise ReviewRequired(f"{a.id}: expected one head; correct detection or exclude explicitly.")
         if not a.body.contains(a.head):
             raise ReviewRequired(f"{a.id}: head lies outside visible body bounds.")
+        if a.anchor is not None and (len(a.anchor) != 2 or not all(isfinite(v) for v in a.anchor)
+                                     or not a.body.left <= a.anchor[0] <= a.body.right
+                                     or not a.body.top <= a.anchor[1] <= a.body.bottom):
+            raise ReviewRequired(f"{a.id}: face anchor lies outside this athlete.")
+        if a.face is not None and not a.body.contains(a.face):
+            raise ReviewRequired(f"{a.id}: face lies outside this athlete.")
+        if a.torso is not None and not a.body.contains(a.torso):
+            raise ReviewRequired(f"{a.id}: upper-body profile lies outside this athlete.")
         if not isfinite(a.confidence) or not min_confidence <= a.confidence <= 1:
             raise ReviewRequired(f"{a.id}: unreliable detection confidence.")
         for value, label in ((a.source_scale, "capture-scale metadata"),

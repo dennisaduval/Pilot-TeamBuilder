@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.10.0.dev0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.11.0.dev0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -15,27 +15,29 @@ team names; reliable teams render and deliver automatically without per-athlete
 approval. Saved job-wide settings include templates, color variants, the selected
 row CSV, common athlete size (up to 300%), overlap, placement and delivery locations.
 The visible header/window version identifies the actual installed build.
-Nested team folders are discovered recursively. The default fast path places athletes
-from the top of their transparency, keeps the exact incoming pixel proportions,
-and uses one scale for the whole team. No face model or head approval is required.
-Center heroes paint last; each outward position is lower. Athlete overlap starts
-at 15%, and ordinary offsets are fitted automatically rather than held for review.
+Nested team folders are discovered recursively. The default production path uses
+cached face/eye anchors with bounded upper-body spacing adjustments. Missed or
+uncertain detections automatically fall back to transparency; no head approval is
+required. Incoming proportions stay intact and one scale applies to the whole team.
+Center heroes paint last; face anchors descend at each outward position. Head
+spacing defaults to 1.65 typical face widths and upper-body overlap to 15%.
 Selected defaults provide an explicit fallback for missing color templates.
 
 **Save & preview** keeps production paused. Select a preview-team folder, tune
 job defaults, then explicitly **Start automatic processing** when ready. A preview
 outside Incoming never enters automatic output. Each later team independently
-uses the preview team's frozen capture-space sizing, overlap pitch and row-spacing
-reference. Other teams can shrink to meet width/top/waist limits, but are not
-independently enlarged or re-spaced from their own body-box statistics. Shorter
+uses the preview team's saved capture-space sizing and floor reference. Job-wide
+head-spacing and overlap preferences adapt to each team's face/upper-body geometry,
+without letting extended arms or props establish the spacing. Teams can shrink
+to meet width/top/waist limits. Shorter
 athletes keep their natural incoming sizes. Small teams remain centered. The
 foreground cover reference defaults to the placement-box bottom, with an optional
 inch-valued override under Advanced. See [fitting rules](docs/FITTING.md).
 A disposable 2-GiB local render cache avoids decoding PNGs twice during
 automatic processing; original file hashes are verified before using cached pixels.
 Final rendering remains full resolution and proportional. A visible **Reset placement**
-action restores a centered formation. Optional face-based placement remains in
-Job setup; changed canvas geometry, invalid sources and unsafe deliveries remain
+action restores a centered formation. Job setup can disable face-centered spacing
+to use only transparency. Changed canvas geometry, invalid sources and unsafe deliveries remain
 recoverable exceptions. The correction pane is available on demand.
 
 A separate metadata-only check runs every **10 seconds**, including while setup is

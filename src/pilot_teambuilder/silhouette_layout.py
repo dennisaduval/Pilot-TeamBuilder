@@ -7,23 +7,26 @@ from statistics import median
 from .framing import choose_scale, scale_windows
 from .calibration import validate_reference
 from .model import ART_SIZE, PPI, Layout, Placement, Rect
+from .spacing import face_obstructions, row_spacing
 
 
-def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale, reference=None):
+def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale, reference=None, *, _attempt=0, _requested=None):
     from .composition import transform
 
     area = settings.area
+    original_active, original_rows = active, rows
     validate_reference(reference)
     if fixed_scale is not None and (not isfinite(fixed_scale) or fixed_scale <= 0):
         raise ValueError("Job size must be positive and finite. Reset automatic fit.")
     originals = {a.id: a.body for a in active}
+    hybrid = bool(settings.hybrid_placement and any(a.face is not None for a in active))
     planned = {}
     for a in active:
         core = a.core or a.body
         if not a.body.contains(core):
             raise ValueError('Placement core lies outside source bounds.')
         head = a.head
-        if reference:
+        if reference and not hybrid:
             height = min(reference['head_height'], a.body.bottom - head.top)
             half = min(reference['head_width'] / 2, a.body.width / 2)
             center = min(max(head.center_x, a.body.left + half), a.body.right - half)
@@ -31,13 +34,21 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
         planned[a.id] = replace(a, body=core, head=head)
     active = [planned[a.id] for a in active]
     rows = [[planned[a.id] for a in row] for row in rows]
+    adapted = row_spacing(rows, settings) if hybrid else None
+    spacing_info = adapted[1] if adapted else {'method': 'silhouette-reference', 'face_anchors': 0, 'fallback_anchors': len(active)}
     # The preview's source-space pitch and head band are frozen for the job.
     # Poses on another team cannot silently change the overlap/row spacing.
     width = reference['body_width'] if reference else median(a.body.width for a in active)
     pitch = width * (1 - settings.overlap_fraction)
+    if settings.hybrid_placement and not adapted:
+        # The main head-spacing control also works without a native detector.
+        pitch *= settings.head_spacing_ratio / 1.65
     if reference is None:
         pitch = max(pitch, max(a.head.width for a in active) * 1.05)
     representative_head = reference['head_height'] if reference else median(a.head.height for a in active)
+    if adapted:
+        pitch = median(spacing_info['row_pitches'])
+        representative_head = spacing_info['representative_face_height'] * 1.35
     equal = len(rows) > 1 and len(set(counts)) == 1
     raw = []
     for ri, row in enumerate(rows):
@@ -49,10 +60,12 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
             dx, dy = corrections.offsets_in.get(a.id, (0, 0))
             if not all(isfinite(v) for v in (dx, dy)):
                 raise ValueError("Individual moves must be finite inches. Reset placement.")
-            x = (slot - center) * pitch + (pitch / 2 if equal and ri % 2 else 0) - a.head.center_x
+            ax, ay = a.anchor if hybrid and a.anchor else (a.head.center_x, a.head.top)
+            position = adapted[0][ri][slot] if adapted else (slot - center) * pitch
+            x = position + (pitch / 2 if equal and ri % 2 else 0) - ax
             # Align actual alpha tops, not differently sized head boxes. Every
             # successive slot is lower, without a flat outer section at the cap.
-            y = ri * representative_head * settings.row_separation_heads - a.head.top
+            y = ri * representative_head * settings.row_separation_heads - ay
             raw.append((a, ri, slot, x, y, dx * PPI, (dy + edge * step) * PPI))
 
     def placed(scale):
@@ -177,7 +190,7 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
     top, bottom = min(p[6].top for p in points), max(p[6].bottom for p in points)
     if right - left > area.width + 1 or bottom - top > area.height + 1:
         raise ValueError("Individual moves exceed the whole placement box. Choose Reset placement to restore the formation.")
-    centers = [p[6].center_x for p in points]
+    centers = [(p[3] + p[0].anchor[0] * scale) if hybrid and p[0].anchor else p[6].center_x for p in points]
     ox = area.center_x - (min(centers) + max(centers)) / 2 + settings.x_offset_in * PPI
     # Match the established design anchor; bodies extend intact behind the FG.
     front_bottom = max(p[6].bottom for p in points if p[1] == len(rows) - 1)
@@ -190,15 +203,46 @@ def compose_silhouettes(active, rows, counts, settings, corrections, fixed_scale
         x, y = x + ox, y + oy
         placements.append(Placement(a.id, ri, slot, scale, x, y,
                                     transform(originals[a.id], scale, x, y), transform(a.head, scale, x, y),
-                                    a.image_size, originals[a.id], fitting_body=transform(a.body, scale, x, y)))
+                                    a.image_size, originals[a.id], fitting_body=transform(a.body, scale, x, y),
+                                    anchor=(x + a.anchor[0] * scale, y + a.anchor[1] * scale) if a.anchor else None,
+                                    face=transform(a.face, scale, x, y) if a.face else None))
     fractions = [(cover_line - (p.y + frame(planned[p.athlete_id])[0] * p.scale)) /
                  (frame(planned[p.athlete_id])[1] * p.scale) for p in placements if p.row == len(rows) - 1]
     notes = ("The downward move was limited to retain waist-up framing.",) if limited_vertical_move else ()
     if max(fractions) > 0.75 + 1e-7:
         notes += ("The selected rows and placement limits require more than three-quarter framing for this team.",)
-    return Layout(tuple(placements), counts, scale, (), clip=Rect(0, 0, *ART_SIZE),
+    layout = Layout(tuple(placements), counts, scale, (), clip=Rect(0, 0, *ART_SIZE),
                   reference_scale=waist_cap, fit_limits=limits,
                   framing={"cover_line_in": cover_line / PPI,
                            "minimum_front_fraction": min(fractions), "maximum_front_fraction": max(fractions)},
                   fit_notes=notes, source_pitch=pitch,
-                  source_row_separation=representative_head * settings.row_separation_heads)
+                  source_row_separation=representative_head * settings.row_separation_heads, spacing=spacing_info)
+    if hybrid:
+        obstructions = face_obstructions(layout, planned)
+        layout.spacing['obscured_faces'] = len(obstructions)
+        layout.spacing['face_coverage'] = {name: fraction for name, fraction, _ in obstructions}
+        layout.spacing['visibility_attempts'] = _attempt
+        if obstructions and _attempt < 3:
+            requested = _requested or settings
+            # Try at most +15% head pitch and +25% row separation. Refit the
+            # whole group each time; inch offsets and source proportions stay.
+            updated = replace(settings,
+                              head_spacing_ratio=min(4, requested.head_spacing_ratio * (1 + .05 * (_attempt + 1))),
+                              overlap_fraction=max(0, requested.overlap_fraction - .05 * (_attempt + 1)),
+                              row_separation_heads=requested.row_separation_heads * (1 + (.25 / 3 * (_attempt + 1) if any(o[2] for o in obstructions) else 0)))
+            try:
+                candidate = compose_silhouettes(original_active, original_rows, counts, updated, corrections,
+                                                fixed_scale, reference, _attempt=_attempt + 1, _requested=requested)
+            except ValueError:
+                candidate = None
+            current_score = (sum(f > .3 for _, f, _ in obstructions), sum(f for _, f, _ in obstructions))
+            candidate_coverage = candidate.spacing.get('face_coverage', {}).values() if candidate else ()
+            candidate_score = (sum(f > .3 for f in candidate_coverage), sum(candidate_coverage))
+            if candidate and candidate_score < current_score:
+                note = 'Spacing adjusted automatically to protect face visibility.'
+                return replace(candidate, fit_notes=candidate.fit_notes + ((note,) if note not in candidate.fit_notes else ()))
+        if obstructions:
+            layout = replace(layout, fit_notes=layout.fit_notes + ('Check face visibility: automatic spacing reached its adjustment limit.',),
+                             issues=tuple(f'{name}: face is substantially covered after automatic spacing. Increase head/row spacing or move this athlete.'
+                                          for name, fraction, _ in obstructions if fraction > .3))
+    return layout

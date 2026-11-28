@@ -39,7 +39,7 @@ def new_job(incoming: Path, name: str | None = None, *, allow_empty=False) -> di
     return {
         "schema_version": 1,
         "hotfolder_mode": True,
-        "framing_version": 6,
+        "framing_version": 7,
         'composition_reference': None,
         "name": name or incoming.name,
         "incoming": str(incoming),
@@ -49,7 +49,8 @@ def new_job(incoming: Path, name: str | None = None, *, allow_empty=False) -> di
         "template_presets": {},
         "retained_capture": True,
         "job_settings": {"crop_body_fraction": 1.0, "foreground_framing": 1.0,
-                         "transparency_mode": 1.0, "v_step_in": 0.125, "v_max_drop_in": 0.5},
+                         "transparency_mode": 1.0, "hybrid_placement": 1.0,
+                         "head_spacing_ratio": 1.65, "v_step_in": 0.125, "v_max_drop_in": 0.5},
         "relaxed_detection": True,
         "base_scale": None,
         "settle_seconds": 20,
@@ -266,7 +267,14 @@ def upgrade_job(job):
     settings.setdefault("transparency_mode", 1.0)
     if result.get("framing_version", 0) < 5 and settings.get("transparency_mode"):
         result["base_scale"] = None
-    result["framing_version"] = 6
+    if result.get("framing_version", 0) < 7:
+        settings.setdefault('hybrid_placement', 1.0)
+        settings.setdefault('head_spacing_ratio', 1.65)
+        for preset in result.get('template_presets', {}).values():
+            if isinstance(preset, dict):
+                preset.setdefault('hybrid_placement', 1.0)
+                preset.setdefault('head_spacing_ratio', 1.65)
+    result["framing_version"] = 7
     result.setdefault('composition_reference', None)
     result.setdefault("preview_team_source", "")
     result.setdefault("relaxed_detection", True)

@@ -34,6 +34,8 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
     canvas = tuple(capture_canvas) if capture_canvas else None
     detection_seconds = 0.0
     transparency = bool(manifest.settings.transparency_mode)
+    hybrid = transparency and bool(manifest.settings.hybrid_placement)
+    face_seconds = 0.0
     declared = {e.path.resolve() for e in manifest.entries}
     all_paths = source_paths(manifest.source_folder)
     if any(p.is_symlink() for p in all_paths):
@@ -56,11 +58,15 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
         errors = record["issues"]
         try:
             tick = perf_counter()
-            measured = measurements.measure(e, detector, cache, refresh, min_confidence=min_confidence, relaxed_heads=relaxed_heads, transparency=transparency)
+            measured = measurements.measure(e, detector, cache, refresh, min_confidence=min_confidence, relaxed_heads=relaxed_heads, transparency=transparency, hybrid=hybrid)
             detection_seconds += perf_counter() - tick
+            face_seconds += measured.detector_seconds
             record.update(sha256=measured.sha256, image_size=measured.size,
                           body=asdict(measured.body), detection_method=measured.method,
                           faces=[asdict(f) for f in measured.faces], cache_hit=measured.cache_hit)
+            record.update(warnings=list(measured.warnings), anchor=measured.anchor,
+                          face=asdict(measured.face) if measured.face else None,
+                          torso=asdict(measured.torso) if measured.torso else None)
             if measured.core is not None:
                 record['core'] = asdict(measured.core)
             cache_hits += int(measured.cache_hit)
@@ -71,8 +77,9 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
                     errors.append("PNG canvas differs from the saved camera setup. Verify original size or choose a separate job.")
                 if not retained_capture and e.relative_height is None:
                     errors.append("Confirm original-size Player PNGs in Job setup, or supply a manual height order.")
+                rank_top = measured.face.top - measured.face.height * 0.35 if measured.face else measured.head.top
                 e = replace(e, source_scale=1.0,
-                            relative_height=e.relative_height if e.relative_height is not None else measured.size[1] - measured.head.top,
+                            relative_height=e.relative_height if e.relative_height is not None else measured.size[1] - rank_top,
                             geometry_id=e.geometry_id or "job-fixed-alpha",
                             provenance="Incoming pixel scale preserved. Silhouette top ranks athletes under the job's consistent capture setup.")
             elif retained_capture and e.relative_height is None:
@@ -107,7 +114,9 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
                     errors.append("Head bounds lie outside the visible athlete silhouette.")
             if not errors and measured.head is not None:
                 people.append(Athlete(e.id, measured.size, measured.body, measured.head,
-                                      e.relative_height, e.source_scale, measured.confidence, core=measured.core))
+                                      e.relative_height, e.source_scale, measured.confidence, core=measured.core,
+                                      anchor=measured.anchor, face=measured.face, torso=measured.torso,
+                                      alpha_mask=measured.alpha_mask))
                 sources[e.id] = e.path
                 hashes[e.id] = measured.sha256
                 record["status"] = "ready"
@@ -133,6 +142,7 @@ def analyze_team(manifest: TeamManifest, table: RowTable, detector,
               "settings": asdict(manifest.settings), "corrections": asdict(manifest.corrections),
               "layout": asdict(layout) if layout else None,
               "timings": {"source_measurement_seconds": detection_seconds,
+                          "face_detection_seconds": face_seconds,
                           "total_seconds": perf_counter() - started}, "cache_hits": cache_hits, "capture_canvas": canvas,
-              "placement_method": "transparency" if transparency else "face"}
+              "placement_method": "hybrid" if hybrid else ("transparency" if transparency else "face")}
     return TeamAnalysis(report, layout, sources, hashes)

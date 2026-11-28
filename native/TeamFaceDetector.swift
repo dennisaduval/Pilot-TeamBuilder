@@ -10,6 +10,7 @@ struct Face: Encodable {
     let width: Double
     let height: Double
     let confidence: Float
+    let eyes: [Double]?
 }
 
 struct Result: Encodable {
@@ -30,8 +31,7 @@ do {
         throw NSError(domain: "TeamFaceDetector", code: 2,
                       userInfo: [NSLocalizedDescriptionKey: "Cannot decode input image."])
     }
-    let request = VNDetectFaceRectanglesRequest()
-    request.revision = VNDetectFaceRectanglesRequestRevision3
+    let request = VNDetectFaceLandmarksRequest()
     if args.contains("--cpu") {
         if #available(macOS 14.0, *) {
             for (stage, devices) in try request.supportedComputeStageDevices {
@@ -49,11 +49,17 @@ do {
     try handler.perform([request])
     let faces = (request.results ?? []).map { observation -> Face in
         let box = observation.boundingBox
+        let eyeRegions = [observation.landmarks?.leftEye, observation.landmarks?.rightEye].compactMap { $0 }
+        let points = eyeRegions.count == 2 ? eyeRegions.flatMap { Array($0.normalizedPoints) } : []
+        let eyes: [Double]? = points.isEmpty ? nil : [
+            (Double(box.minX) + points.reduce(0.0) { $0 + Double($1.x) } / Double(points.count) * Double(box.width)) * Double(image.width),
+            (1 - Double(box.minY) - points.reduce(0.0) { $0 + Double($1.y) } / Double(points.count) * Double(box.height)) * Double(image.height)
+        ]
         return Face(x: Double(box.minX) * Double(image.width),
                     y: (1 - Double(box.maxY)) * Double(image.height),
                     width: Double(box.width) * Double(image.width),
                     height: Double(box.height) * Double(image.height),
-                    confidence: observation.confidence)
+                    confidence: observation.confidence, eyes: eyes)
     }
     let data = try JSONEncoder().encode(Result(width: image.width, height: image.height, faces: faces))
     FileHandle.standardOutput.write(data)

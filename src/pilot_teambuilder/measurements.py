@@ -21,6 +21,12 @@ class Measurement:
     method: str = "reviewed-manual"
     cache_hit: bool = False
     core: Rect | None = None
+    anchor: tuple[float, float] | None = None
+    face: Rect | None = None
+    torso: Rect | None = None
+    warnings: tuple[str, ...] = ()
+    detector_seconds: float = 0.0
+    alpha_mask: object | None = None
 
 
 class MeasurementCache:
@@ -36,13 +42,20 @@ class MeasurementCache:
         stat = path.stat()
         return (str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
-    def measure(self, entry, detector, disk_cache, refresh=False, *, min_confidence=0.8, relaxed_heads=False, transparency=False):
+    def measure(self, entry, detector, disk_cache, refresh=False, *, min_confidence=0.8, relaxed_heads=False, transparency=False, hybrid=False):
         signature = self.signature(entry.path)
         if transparency:
-            key = (signature, "alpha-top-v2")
+            identity, identity_error = None, None
+            if hybrid and entry.manual_head is None:
+                try:
+                    identity = detector.identity
+                except RuntimeError as error:
+                    identity_error = str(error)
+            key = (signature, 'hybrid-v1' if hybrid else "alpha-top-v2", identity,
+                   entry.manual_head if hybrid else None)
             if not refresh and key in self.entries:
                 self.entries.move_to_end(key)
-                return replace(self.entries[key], cache_hit=True)
+                return replace(self.entries[key], cache_hit=True, detector_seconds=0.0)
             with load_png(entry.path) as source:
                 with source.image.getchannel("A") as alpha:
                     with alpha.point([0] * 192 + [255] * 64) as opaque:
@@ -60,6 +73,9 @@ class MeasurementCache:
                         anchor = Rect(hx - half, top, hx + half, min(source.body.bottom, top + height))
                 result = Measurement(source.image.size, source.body, source.sha256, anchor,
                                      method="alpha-top-v2", core=core)
+                if hybrid:
+                    from .hybrid_measurements import enhance
+                    result = enhance(source, result, entry, detector, disk_cache, identity, identity_error, refresh)
                 if self.asset_sink:
                     self.asset_sink(entry.path, source)
                 if self.signature(entry.path) != signature:

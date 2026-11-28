@@ -978,3 +978,7 @@ instances, style scoping/opt-out/migration, requested/manual/excluded row change
 exercise large/small control scoping and sending a completed batch without a new
 render. The 50-team production regression remains. Final checks/artifact revision
 are recorded in PR #4 after the build finishes. Customer images remain private.
+
+Screen follow-up: reserve queue-summary space before the flexible source tree.
+Long destination paths can increase header height; the completion/error totals
+must remain fully visible. Added a real GUI bounds assertion for the summary.

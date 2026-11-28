@@ -280,9 +280,10 @@ class TeamBuilderApp:
         self.teams.column("state", width=75, stretch=False)
         self.teams.pack(fill="both", expand=True)
         self.teams.bind("<<TreeviewSelect>>", self.select_team)
-        ttk.Label(
+        self.queue_summary_widget = ttk.Label(
             queue, textvariable=self.summary, style="Sub.TLabel", wraplength=185
-        ).pack(anchor="w", pady=10)
+        )
+        self.queue_summary_widget.pack(side='bottom', anchor='w', pady=10, before=self.teams)
         center = ttk.Frame(main, padding=(4, 8, 12, 0))
         main.add(center, weight=4)
         ttk.Label(center, textvariable=self.title, style="Title.TLabel").grid(

@@ -210,6 +210,10 @@ class DesktopSmokeTests(unittest.TestCase):
                 self.assertFalse(failures, failures)
                 app.preview_tabs.select(0)
                 root.update()
+                summary = app.queue_summary_widget
+                self.assertLessEqual(summary.winfo_rooty() + summary.winfo_height(),
+                                     summary.master.winfo_rooty() + summary.master.winfo_height(),
+                                     'Queue totals must remain visible when destination paths wrap')
                 for button in app.layout_tools.winfo_children():
                     if button.winfo_class() == 'TButton':
                         self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),

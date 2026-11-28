@@ -150,7 +150,7 @@ class TeamBuilderApp:
         self.settings_scope = tk.StringVar(root, 'Job-wide settings')
         self.center_guides = tk.BooleanVar(root, True)
         self.setup_summary = tk.StringVar(root, "Choose hotfolder → Preview team → Set job defaults → Start when ready")
-        self.monitor_caption = tk.StringVar(root, "Start automatic processing")
+        self.monitor_caption = tk.StringVar(root, "Start / apply settings")
         self._theme()
         self._build()
         self.root.title(f"Pilot TeamBuilder {__version__} · VolumePilot")
@@ -788,7 +788,7 @@ class TeamBuilderApp:
             self.resume_after_edit = False
         self.monitoring = False
         self.production_cancel.set()
-        self.monitor_caption.set("Start automatic processing")
+        self.monitor_caption.set("Start / apply settings")
         if not self.production_busy:
             for slider in self.layout_sliders.values():
                 slider.state(["!disabled"])
@@ -810,6 +810,7 @@ class TeamBuilderApp:
         try:
             validate_job(self.session.job, Path.cwd(), for_production=True)
             self._flush_live()
+            self.session.job['apply_current_settings'] = not self.session.job.pop('delivery_only_start', False)
             self._autosave()
             # A worker is scoped to one incoming job and owns its durable ledger.
             identity = fingerprint(str(Path(self.session.job["incoming"]).resolve()))[:24]
@@ -825,7 +826,7 @@ class TeamBuilderApp:
                 slider.state(["disabled"])
             self.rows_picker.configure(state="disabled")
             self.monitor_caption.set("Pause automatic processing")
-            self.status.set("Watching hotfolder. Stable teams will process and export automatically.")
+            self.status.set("Watching hotfolder. Applying saved settings to new and outdated teams; unchanged exports are kept.")
         except (OSError, ValueError) as error:
             self.status.set(str(error))
 
@@ -921,6 +922,8 @@ class TeamBuilderApp:
                 self.teams.delete(item)
         for i, team in enumerate(job["teams"]):
             state = "Preview only" if team.get("preview_only") else team.get("production", {}).get("state", "Queued")
+            if state == 'Completed' and team.get('production', {}).get('preview_pending'):
+                state = 'Settings pending'
             count = sum(not e.get("excluded", False) for e in team["manifest"]["athletes"])
             values = (count, state)
             if self.teams.exists(str(i)):
@@ -929,7 +932,8 @@ class TeamBuilderApp:
                 self.teams.insert("", "end", iid=str(i), text=team["manifest"]["team_name"], values=values)
         if job["teams"]:
             self.teams.selection_set(str(job["selected_team"]))
-        done = sum(bool(t["exports"]) or t.get("production", {}).get("state") == "Completed" for t in job["teams"])
+        done = sum((bool(t["exports"]) or t.get("production", {}).get("state") == "Completed")
+                   and not t.get('production', {}).get('preview_pending') for t in job["teams"])
         held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked', 'Delivery pending'} for t in job["teams"])
         count = sum(not t.get("preview_only") for t in job["teams"])
         self.summary.set(f"{count} teams · {done} complete · {held} need attention")
@@ -1578,9 +1582,8 @@ class TeamBuilderApp:
                     if issues or not value.templates_ready:
                         self.status.set("Needs attention — see the team message above.")
                     elif self.session.team.get("production", {}).get("state") == "Completed":
-                        signature = self.session.team['production'].get('render_signature')
-                        if signature and signature != value.review_signature:
-                            self.status.set('Preview changed · rebuild exports to apply these settings to completed teams')
+                        if self.session.team['production'].get('preview_pending'):
+                            self.status.set('Settings pending · Start / apply settings will update completed images and destinations')
                         else:
                             self.status.set("Completed automatically · team preview ready")
                     else:
@@ -1684,8 +1687,14 @@ class TeamBuilderApp:
             if layout.fit_notes:
                 self.details.set(self.details.get() + "\n" + " ".join(layout.fit_notes))
         signature = production.get('render_signature')
-        if not problems and signature and self.view and signature != self.view.review_signature:
-            self.details.set(self.details.get() + '\nThis preview differs from the completed JPEG. Use Job → Rebuild all exports (no printing) to apply the current settings.')
+        pending = bool(not problems and signature and self.view and
+                       (production.get('render_request') != self.view.render_request if production.get('render_request')
+                        else signature != self.view.review_signature))
+        if pending:
+            self.details.set('Preview has newer settings. Start / apply settings updates the JPEG and configured destinations. Each changed version is sent once.')
+        if production.get('preview_pending', False) != pending:
+            production['preview_pending'] = pending
+            self._update_queue()
         self.issue_label.configure(foreground="#92400E" if problems else ROYAL)
         self._sync_rows(layout.row_counts if layout else None)
         record = self._record()

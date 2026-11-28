@@ -302,6 +302,7 @@ def prepare_export_rebuild(job):
 
     result = deepcopy(job)
     previous = Path(result['output'])
+    result.pop('delivery_only_start', None)
     result['output'] = str(previous / ('Rebuilt-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid4().hex[:4]))
     for team in result['teams']:
         if team.get('preview_only'):
@@ -331,6 +332,7 @@ def prepare_completed_delivery(job):
     for team in teams:
         team['delivery_request'] = {'token': uuid4().hex, 'rebuild_nonce': team.get('rebuild_nonce', 0)}
         team.pop('archive_only_nonce', None)
+    result['delivery_only_start'] = True
     return result
 
 

@@ -133,7 +133,7 @@ class CompletedDeliveryTests(unittest.TestCase):
         production = job['teams'][0]['production']
         master = Path(production['master'])
         target = self.prints / master.name
-        lock = fingerprint((production['key'], str(target)))
+        lock = fingerprint(('destination', str(target.resolve())))
         self.assertTrue(self.engine._claim_delivery(lock))
         other = ProductionEngine(self.root / 'state', NoDetector())
         try:

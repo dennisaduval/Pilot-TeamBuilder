@@ -982,3 +982,56 @@ are recorded in PR #4 after the build finishes. Customer images remain private.
 Screen follow-up: reserve queue-summary space before the flexible source tree.
 Long destination paths can increase header height; the completion/error totals
 must remain fully visible. Added a real GUI bounds assertion for the summary.
+
+## 2026-11-28 — 0.13.0.dev0, apply preview settings to completed exports
+
+Dennis supplied matching preview/JPEG pairs for Madison Middle School (42), Tiny
+Hurricane (11) and Teal (15). The previews show the intended overlap/framing; the
+same-named JPEGs show older arrangements. All three screenshots explicitly report
+a preview that differs from its Completed JPEG. Reproduced with an 11-athlete
+synthetic team: after changing head spacing, tick returned Completed, preserving
+the old JPEG bytes and pitch 99 while the new preview pitch was 143.425. The
+protected Completed branch keyed only on source content, bypassing render settings.
+
+Added a content-aware render contract alongside the existing input identity.
+It includes effective settings (only the applicable row style), frozen geometry,
+manual head/height/scale/row/position corrections, team name, selected template
+bytes, row CSV bytes and detector/layout revision. Template/CSV digests are cached
+by file version. Routing, UI metadata, source renames and reference labels do not
+invalidate pixels. Exact layout plans and render stamps are recorded in receipts.
+The same stamp travels with preview and production views. First-render capture
+geometry is normalized in both strict and fast paths before publication checks.
+
+The main action is now **Start / apply settings**. It explicitly opts into applying
+the saved defaults to new and outdated completed teams, one render per tick. A
+changed preview shows Settings pending, rather than a misleading Completed count
+and a buried rebuild-only instruction. There is no automatic start during setup.
+An explicit Send-completed action consumes a separate delivery-only start flag,
+so sending an existing image does not unexpectedly apply an edited preview.
+
+Each new render retains the old protected master in place and writes a revision
+master with the canonical basename. An updating receipt is committed before
+archive replacement. Only app-tracked derivative files matching prior receipt
+digests may be atomically replaced. Unknown/external edits are held. Per-team
+leases cover rendering through archive/delivery; destination leases span all
+render versions. Recovery resumes a committed revision without another render.
+An actual pixel change gets a new once-only delivery identity, including when
+returning to a previously used style. Byte-identical renders retain old delivery
+receipts. Consumed unchanged prints and ambiguous sending receipts stay protected.
+Export-only batches keep their explicit delivery omission until Send.
+
+New regression coverage uses 11-, 15- and 42-athlete teams in one batch: initial
+export, settings/style changes, automatic update, exact preview/layout agreement,
+preview/final raster comparison, identical Completed/Upload/Samples bytes, stable
+Completed filenames, retained prior masters and original PNG hashes. Further cases
+cover unstamped legacy receipts, unchanged resumes, source rename, route-only
+changes, template/CSV edits, unused style changes, reverting settings, publication
+interruption/restart, externally changed outputs, concurrent instances and updated
+version sending ambiguity. The actual desktop flow now edits a completed preview,
+checks Settings pending, presses Start and verifies a new master without Rebuild.
+
+No composition/spacing rules, native detector or runtime dependencies changed in
+this fix. The exact three photographic rebuilds still require checking on the
+event Mac because only flattened outputs/screenshots, not those source PNGs, were
+supplied. Private photographs remain outside GitHub/CI. Validation/build results
+and the verified Mac download are recorded in PR #4 when CI finishes.

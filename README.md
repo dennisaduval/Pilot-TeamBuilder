@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.12.0.dev0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.13.0.dev0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -29,6 +29,13 @@ based on the approved large-team preview. Editing their layout controls preserve
 one/two-row spacing. Group size and placement area remain shared. Job setup can
 disable the separate style; CSV row counts and proportional safety fitting remain.
 
+**Start / apply settings** builds new teams and updates completed teams whose
+saved preview settings, templates, row CSV or manual corrections changed. Preview
+and full-resolution rendering use the same layout, recorded with the master.
+The current JPEG keeps its Completed filename; prior masters remain protected.
+Changed images are delivered once as a new version, including a new sample copy.
+Unchanged teams resume without rendering or resending consumed prints. A changed
+preview is labelled **Settings pending** until explicitly applied. Originals stay intact.
 Completed teams pick up newly configured delivery folders without rendering again.
 **Job → Send completed teams (missing deliveries only)** releases copies omitted
 by a comparison-only rebuild. Already delivered/consumed prints remain protected.
@@ -36,7 +43,7 @@ Normal Start sends configured copies; export-only rebuilds still skip both uploa
 and sample folders. The app shows configured folders and pending delivery failures.
 
 **Save & preview** keeps production paused. Select a preview-team folder, tune
-job defaults, then explicitly **Start automatic processing** when ready. A preview
+job defaults, then explicitly **Start / apply settings** when ready. A preview
 outside Incoming never enters automatic output. Each later team independently
 uses the preview team's saved capture-space sizing and floor reference. Job-wide
 head-spacing and overlap preferences adapt to each team's face/upper-body geometry,

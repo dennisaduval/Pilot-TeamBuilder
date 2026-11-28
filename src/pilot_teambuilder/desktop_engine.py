@@ -21,6 +21,7 @@ from .measurements import MeasurementCache
 from .model import ART_SIZE
 from .render_sources import RenderSourceCache
 from .rendering import TemplateCache, composite_subject, render
+from .render_contract import request_stamp
 from .review import fingerprint, requested_distribution, upgrade_job
 from .rows import RowTable
 from .sources import load_png
@@ -93,6 +94,7 @@ class ViewResult:
     template_versions: dict | None = None
     configuration_signature: str = ""
     composition_reference: dict | None = None
+    render_request: str = ''
 
     def close(self):
         for image in (self.panorama, self.portrait):
@@ -280,6 +282,9 @@ class DesktopEngine:
             {str(p): version for p, version in zip((bg, fg), template_versions)} if template_ready else {},
             self.configuration_signature(job),
             reference,
+            request_stamp(dict(job, composition_reference=reference,
+                               capture_canvas=job.get('capture_canvas') or result.report.get('capture_canvas')),
+                          team, self.detector) if template_ready and result.layout else '',
         )
 
     def _source_sheet(self, manifest, layers):

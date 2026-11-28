@@ -55,3 +55,35 @@ def install_copy(source, destination, expected):
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
+
+
+def install_tracked_copy(source, destination, expected, previous):
+    """Replace only an app-tracked derivative whose previous bytes still match.
+
+    The old protected master stays intact. Unknown or externally modified files
+    are never adopted. Publication is an atomic same-directory replacement.
+    """
+    destination = Path(destination)
+    if not destination.exists():
+        return install_copy(source, destination, expected)
+    if verify_jpeg(destination, expected):
+        return
+    allowed = set(previous)
+    if not verify_jpeg(destination) or digest(destination) not in allowed:
+        raise ValueError('The existing JPEG was changed or is not tracked by this app; it was not overwritten.')
+    temporary = None
+    try:
+        fd, temporary = tempfile.mkstemp(prefix='.pilot-update-', suffix='.tmp', dir=destination.parent)
+        with os.fdopen(fd, 'wb') as writer, Path(source).open('rb') as reader:
+            for block in iter(lambda: reader.read(1024**2), b''):
+                writer.write(block)
+            writer.flush()
+            os.fsync(writer.fileno())
+        if not verify_jpeg(temporary, expected):
+            raise ValueError('Updated JPEG copy did not verify.')
+        if destination.exists() and digest(destination) not in allowed:
+            raise ValueError('The destination changed during export; it was not overwritten.')
+        os.replace(temporary, destination)
+    finally:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)

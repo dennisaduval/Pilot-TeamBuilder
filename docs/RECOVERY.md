@@ -13,8 +13,9 @@ creates a new composition version.
 
 Exclude/restore can be used even when an invalid PNG prevents a layout. During a busy
 automatic tick the app briefly pauses/cancels safely, applies the saved exclusion and
-resumes the watcher. Preview-only setup remains paused. Manual edits to a completed
-team use deliberate Rebuild before a new delivery, preserving duplicate-print safety.
+resumes the watcher. Preview-only setup remains paused. **Start / apply settings**
+explicitly applies saved edits to outdated completed teams. Changed JPEGs receive
+new delivery receipts; unchanged versions are never automatically sent twice.
 
 The authoritative JPEG is stored locally in the job's application-support state,
 under `Production/<job-id>/Masters`. These durable masters are separate from the
@@ -52,7 +53,10 @@ delivery and can print again. New incoming teams use ordinary configured routing
 Atomic publication first uses hard links, then platform exclusive rename:
 Darwin renamex_np(RENAME_EXCL), Linux renameat2(RENAME_NOREPLACE), Windows
 non-replacing rename. Staging is beside the destination. No partially written JPEG
-is exposed and existing targets are never replaced. Filesystems supporting neither
+is exposed. New targets are never overwritten. An intentional settings update may
+atomically replace only a tracked derivative whose previous digest still matches
+the app's receipt. Old protected masters are kept; externally modified files are
+blocked. Filesystems supporting neither
 operation fail explicitly; normal removable/network volumes no longer require
 hard links.
 
@@ -61,3 +65,22 @@ master existence, source pitch/row separation/scale, job settings and recent log
 No image files, thumbnails or image caches are included. This evidence is needed
 to diagnose a specific field run; passing synthetic tests does not establish which
 error occurred on an operator's machine.
+
+## Preview/export parity in 0.13
+
+Earlier Completed receipts were keyed only by source content, so current previews
+could silently reuse an older layout JPEG. Receipts now include a content-aware
+render request and exact layout plan. Settings, the active large-team style,
+reference geometry, manual corrections, selected template bytes, row CSV and
+detector identity invalidate the render; routes and source renames do not.
+Maintainers must bump `render_contract.LAYOUT_REVISION` when layout rules change.
+
+Explicit Start applies pending requests. Each changed render is stored in a
+protected revision directory with the same basename. An `updating` receipt is
+committed before publication; a restart finishes tracked copies without rendering
+again. Per-team and per-destination leases serialize updates. Stable Completed,
+Upload and Samples filenames now contain the current image. An unchanged JPEG
+keeps its original delivery receipt even if nonvisual settings changed. A genuinely
+changed version is a new delivery, and can print once. Ambiguous sending receipts
+still hold for review. Export-only comparison batches remain export-only until an
+explicit Send; Send itself never applies an edited preview.

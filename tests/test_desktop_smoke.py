@@ -164,7 +164,7 @@ class DesktopSmokeTests(unittest.TestCase):
                 front_bottom = max(p.head.bottom for p in app.view.analysis.layout.placements if p.row == len(app.view.analysis.layout.row_counts) - 1)
                 self.assertAlmostEqual(front_bottom - before_bottom, 150)
                 self.assertGreaterEqual(app.view.analysis.layout.framing["minimum_front_fraction"], 0.5 - 1e-7)
-                self.assertIn('Preview changed', app.status.get())
+                self.assertIn('Settings pending', app.status.get())
                 app.center_guides.set(False)
                 app._draw_panorama()
                 self.assertEqual(len(app.canvas.find_withtag("center-guide")), 0)
@@ -174,7 +174,19 @@ class DesktopSmokeTests(unittest.TestCase):
                 self.assertFalse(app.view.draft)
                 self.assertEqual(app.view.analysis.report["placement_method"], "hybrid")
                 self.assertEqual(len(app.view.analysis.layout.placements), 9)
-                self.assertIn("1 complete", app.summary.get())
+                self.assertIn("0 complete", app.summary.get())
+                self.assertEqual(app.teams.item(str(actual_index), 'values')[1], 'Settings pending')
+                original_master = app.session.team['production']['master']
+                expected = app.view.render_request
+                with patch('pilot_teambuilder.app.ProductionEngine',
+                           side_effect=lambda state: ProductionEngine(state, NoDetector())):
+                    app.toggle_monitor()  # Apply the edited preview, no buried rebuild action.
+                    wait_for(lambda: app.session.team.get('production', {}).get('render_request') == expected)
+                    app.stop_monitor()
+                    wait_for(lambda: not app.production_busy)
+                self.assertNotEqual(app.session.team['production']['master'], original_master)
+                self.assertIn('1 complete', app.summary.get())
+                self.assertNotIn('Settings pending', app.details.get())
                 self.assertEqual(len(list((folder / "Upload").glob("*.jpg"))), 1)
                 self.assertEqual(len(list((folder / "Samples").glob("*.jpg"))), 1)
                 self.assertIsNotNone(app.session.job['composition_reference'])

@@ -1,4 +1,4 @@
-# TeamBuilder 0.12 — automatic team production
+# TeamBuilder 0.13 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -21,13 +21,24 @@ never changed, moved or deleted. This is a developer preview, not an event relea
 4. Tune job-wide vertical spacing, athlete overlap, hero step, group size and
    position against the preview. Keep **Player PNGs keep their original size**
    enabled for the confirmed original-canvas capture workflow.
-5. Explicitly press **Start automatic processing** when satisfied. The watcher
+5. Explicitly press **Start / apply settings** when satisfied. The watcher
    waits for stable folders, places/renders each team, and routes its verified JPEG.
+   Completed teams with older layout settings are updated automatically. Unchanged
+   teams are reused. Changed images receive a new once-only delivery, including
+   Samples; previously consumed copies of the same version are not resent.
    **Pause** prevents new work; a team already publishing/delivering finishes safely.
 
 Opening jobs, choosing folders and saving setup never start watching automatically.
 A preview inside Incoming becomes a normal team when you explicitly start; a
 preview outside Incoming is excluded from all automatic output/routing.
+
+Changing controls keeps production paused. **Settings pending** means that the
+preview is newer than the finished JPEG. Press **Start / apply settings** to apply
+the saved defaults across the job, without selecting Rebuild for every team.
+Completed filenames stay stable, with previous masters retained locally. Unknown
+or externally edited destination files are held for review rather than replaced.
+**Send completed teams (missing deliveries only)** instead sends existing JPEGs;
+its next Start leaves any unapplied preview changes pending.
 
 The header displays the actual application package version. **Job ▾** holds saved
 jobs, Save a copy, Demo and deliberate Rebuild. There is no manifest-import action

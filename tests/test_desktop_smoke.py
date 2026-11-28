@@ -196,6 +196,13 @@ class DesktopSmokeTests(unittest.TestCase):
                 self.assertEqual(len(list((folder / 'Samples').glob('*.jpg'))), 1)
                 self.assertEqual(len(list((folder / 'Upload').glob('*.jpg'))), 1)
                 self.assertFalse(failures, failures)
+                app.preview_tabs.select(0)
+                root.update()
+                for button in app.layout_tools.winfo_children():
+                    if button.winfo_class() == 'TButton':
+                        self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                             app.preview_tabs.winfo_rooty() + app.preview_tabs.winfo_height(),
+                                             'Layout correction buttons must remain fully visible')
                 capture = os.environ.get("TEAMBUILDER_UI_CAPTURE")
                 if capture:
                     with ImageGrab.grab(bbox=(root.winfo_rootx(), root.winfo_rooty(),

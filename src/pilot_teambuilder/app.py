@@ -306,7 +306,7 @@ class TeamBuilderApp:
             justify="left",
         )
         self.issue_label.grid(row=3, column=0, sticky="ew", pady=(8, 10))
-        self.preview_tabs = ttk.Notebook(center, height=225)
+        self.preview_tabs = ttk.Notebook(center)
         self.preview_tabs.grid(row=4, column=0, sticky="ew", pady=(4, 0))
         center.columnconfigure(0, weight=1)
         center.rowconfigure(1, weight=1, minsize=80)
@@ -424,7 +424,7 @@ class TeamBuilderApp:
         ttk.Label(framing, text="Face-centered spacing • automatic silhouette fallback • foreground hides legs", style="Sub.TLabel").pack(side="left")
         ttk.Checkbutton(framing, text="Center guides", variable=self.center_guides,
                         command=self._draw_panorama).pack(side="right")
-        tools = ttk.Frame(page)
+        tools = self.layout_tools = ttk.Frame(page)
         tools.pack(fill="x", pady=(8, 0))
         ttk.Label(tools, text="Job-wide settings", style="Sub.TLabel").pack(side="left")
         ttk.Button(tools, text="Reset placement", command=self._guard(self.reset_placement)).pack(side="right", padx=5)

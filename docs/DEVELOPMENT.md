@@ -930,3 +930,7 @@ to the body and unusual poses may need an override or a future pose adapter.
 Control refinement: torso adjustments blend toward the overlap target rather than
 replacing head pitch. This keeps small Head spacing slider changes responsive
 instead of allowing body adaptation to cancel them. Added a 0.05-step regression.
+
+The actual synthetic desktop capture caught correction buttons clipped by the old
+fixed-height layout notebook after adding a control. Let the notebook request its
+natural content height and added a GUI visibility assertion for those buttons.

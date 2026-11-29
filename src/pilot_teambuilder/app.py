@@ -1022,6 +1022,9 @@ class TeamBuilderApp:
                 self.teams.delete(item)
         for i, team in enumerate(job["teams"]):
             state = "Preview only" if team.get("preview_only") else team.get("production", {}).get("state", "Queued")
+            if not team.get('preview_only') and not team.get('production') and i == job['selected_team'] and self.view:
+                state = ('Needs attention' if self.view.analysis.report['issues'] or not self.view.templates_ready
+                         else 'Exported' if team['exports'] else 'Ready')
             if team.get('edit_hold'):
                 state = 'Editing'
             if state == 'Completed' and team.get('production', {}).get('preview_pending'):
@@ -1036,9 +1039,10 @@ class TeamBuilderApp:
             self.teams.selection_set(str(job["selected_team"]))
         done = sum((t.get('production', {}).get('state') == 'Completed' if t.get('production') else bool(t['exports']))
                    and not t.get('production', {}).get('preview_pending') and not t.get('edit_hold') for t in job['teams'])
-        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked', 'Delivery pending'} for t in job["teams"])
+        held = sum(not t.get('edit_hold') and t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked', 'Delivery pending'} for t in job["teams"])
         count = sum(not t.get("preview_only") for t in job["teams"])
-        self.summary.set(f"{count} teams · {done} complete · {held} need attention")
+        previews = sum(bool(t.get('preview_only')) for t in job['teams'])
+        self.summary.set(f"{count} teams · {done} complete · {held} need attention" + (f' · {previews} preview' if previews else ''))
         return done, held
 
     def _accept_job_update(self, updated):
@@ -1743,19 +1747,7 @@ class TeamBuilderApp:
             not e.get("excluded", False) for e in self.session.manifest["athletes"]
         )
         self.title.set(f"{self.session.manifest['team_name']}  ·  {active} athletes")
-        self.teams.item(
-            str(self.session.job["selected_team"]),
-            values=(
-                active,
-                "Preview only" if self.session.team.get("preview_only") else self.session.team.get("production", {}).get("state") or (
-                    "Needs attention" if report["issues"] or (self.view and not self.view.templates_ready)
-                    else ("Exported" if self.session.team["exports"] else "Ready")),
-            ),
-        )
-        exported = sum(bool(t["exports"]) or t.get("production", {}).get("state") == "Completed" for t in self.session.job["teams"])
-        previews = sum(bool(t.get("preview_only")) for t in self.session.job["teams"])
-        held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending"} for t in self.session.job["teams"])
-        self.summary.set(f"{len(self.session.job['teams']) - previews} teams · {exported} complete · {held} need attention" + (f" · {previews} preview" if previews else ""))
+        self._update_queue()
         layout = self.view.analysis.layout if self.view else None
         if layout:
             self.row_counts.set(", ".join(map(str, layout.row_counts)))
@@ -1783,7 +1775,7 @@ class TeamBuilderApp:
                 0, self.view.template_issue + " Open Job setup to fix templates."
             )
         production = self.session.team.get("production", {})
-        if production.get("message"):
+        if production.get("message") and not self.session.team.get('edit_hold'):
             problems.insert(0, production["message"])
         if self.view and self.view.draft:
             problems.insert(0, "Showing all source images while detection issues are resolved. Use Sources & issues for the specific error.")

@@ -1164,3 +1164,11 @@ checks that the watcher never pauses. Existing full-resolution 50-team delivery,
 preview/output parity, crash recovery and release metadata checks remain.
 Final CI results, verified versioned download and platform-specific limitations
 are recorded in PR #4. Customer photographs remain outside GitHub/CI.
+
+The first cross-platform check passed all 286 processing/model tests on macOS
+and Linux and built the verified arm64 package. Actual desktop testing caught a
+second queue-label writer in `_fill_lists` restoring an old Needs attention label
+over a held draft. Queue status/counts now have one update path, and held previews
+do not display obsolete production errors after correcting their source issues.
+The busy-render edit/export workflow itself passed in that run. Final verification
+uses the corrected revision listed in PR #4.

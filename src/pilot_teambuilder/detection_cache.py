@@ -47,7 +47,7 @@ class DetectionCache:
     def put(self, key: str, size: tuple[int, int], faces: tuple[Face, ...]):
         payload = {"schema_version": 1, "width": size[0], "height": size[1], "faces": [
             {"x": f.box.left, "y": f.box.top, "width": f.box.width,
-             "height": f.box.height, "confidence": f.confidence} for f in faces]}
+             "height": f.box.height, "confidence": f.confidence, "eyes": f.eyes} for f in faces]}
         parse_faces(payload, size)
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO detections VALUES (?, ?)", (key, json.dumps(payload)))

@@ -30,13 +30,26 @@ class DetectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_faces(payload,(200,100))
 
+    def test_eye_midpoint_is_optional_validated_and_persisted(self):
+        payload = {'schema_version': 1, 'width': 100, 'height': 200, 'faces': [
+            {'x': 10, 'y': 20, 'width': 30, 'height': 40, 'confidence': .7, 'eyes': [25, 35]}]}
+        faces = parse_faces(payload, (100, 200))
+        self.assertEqual(faces[0].eyes, (25, 35))
+        with tempfile.TemporaryDirectory() as folder, DetectionCache(Path(folder) / 'eyes.sqlite3') as cache:
+            cache.put('eyes', (100, 200), faces)
+            self.assertEqual(cache.get('eyes', (100, 200)), faces)
+        for eyes in ([99, 35], [25, float('nan')], [25], '25,35'):
+            payload['faces'][0]['eyes'] = eyes
+            with self.subTest(eyes=eyes), self.assertRaises(ValueError):
+                parse_faces(payload, (100, 200))
+
     def test_reduced_resolution_mapping_and_cpu_retry(self):
         with tempfile.TemporaryDirectory() as folder:
             helper=Path(folder)/"helper"
             helper.write_text("fake helper")
             detector=VisionDetector(helper)
             result=subprocess.CompletedProcess([],0,json.dumps({"schema_version":1,"width":800,"height":1600,
-                "faces":[{"x":10,"y":20,"width":30,"height":40,"confidence":0.9},
+                "faces":[{"x":10,"y":20,"width":30,"height":40,"confidence":0.9,"eyes":[25,35]},
                          {"x":400,"y":200,"width":30,"height":40,"confidence":0.1}]}),"")
             with patch("pilot_teambuilder.detection.platform.system",return_value="Darwin"), \
                  patch("pilot_teambuilder.detection.subprocess.run",side_effect=[
@@ -45,6 +58,7 @@ class DetectionTests(unittest.TestCase):
                 faces=detector.detect(image)
             self.assertEqual(len(faces),2)
             self.assertEqual(faces[0].box,Rect(20,40,80,120))
+            self.assertEqual(faces[0].eyes, (50, 70))
             self.assertEqual(run.call_args_list[-1].args[0][-1],"--cpu")
 
     def test_cache_is_durable_and_invalidates_model_and_content(self):

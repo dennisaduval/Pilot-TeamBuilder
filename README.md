@@ -4,53 +4,122 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.3.1.dev0**, milestones TB-001 through TB-003. Includes an initial
+Version **0.15.0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
-detection. Production watching/routing and packaged field releases remain in development.
+detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
-## Desktop review
+## Automatic production desktop
 
-After installing the editable package, launch:
+**Choose hotfolder → Preview team → Job setup → Start when ready.** Team folders are
+team names; reliable teams render and deliver automatically without per-athlete
+approval. Saved job-wide settings include templates, color variants, the selected
+row CSV, common athlete size (up to 300%), overlap, placement and delivery locations.
+The visible header/window version identifies the actual installed build.
+The download uses the same version, including the outer CI ZIP:
+`Pilot-TeamBuilder-0.15.0-macOS-arm64-preview.zip`. Package metadata, the app
+bundle, release manifest and download names are verified together during CI.
+Nested team folders are discovered recursively. The default production path uses
+cached face/eye anchors with bounded upper-body spacing adjustments. Missed or
+uncertain detections automatically fall back to transparency; no head approval is
+required. Incoming proportions stay intact and one scale applies to the whole team.
+Center heroes paint last; face anchors descend at each outward position. Head
+spacing defaults to 1.65 typical face widths and upper-body overlap to 15%.
+Selected defaults provide an explicit fallback for missing color templates.
 
-```sh
-pilot-teambuilder-desktop
-pilot-teambuilder-desktop --demo
-pilot-teambuilder-desktop --job /path/to/saved-job.json
-```
+Teams with three or more rows have a separate saved job style: initially 3.85 face
+widths, 1.25-head row separation, 9% upper-body overlap and a ¼-inch downward move,
+based on the approved large-team preview. Editing their layout controls preserves
+one/two-row spacing. Group size and placement area remain shared. Job setup can
+disable the separate style; CSV row counts and proportional safety fitting remain.
 
-Tk/Tcl is required (normally supplied with the desktop Python distribution;
-Linux users may need their distribution's tkinter package). On a Mac, build the
-native face helper with `python scripts/build_face_helper.py` before automatic
-detection. The synthetic demo works on every supported platform without it.
-The packaged desktop also has a **Demo** toolbar button for testing without commands.
+Every row now uses one head pitch from the job reference, with half-step phases
+between adjacent rows, including unequal same-parity row counts. Individual torso
+widths no longer shift neighboring gaps. Two-or-more-row teams at 100% grow to
+their largest legal width/head-box/waist fit, without the old 90% reference cap.
+No front-row athlete is hidden above the estimated waist. Single-row fitting and
+incoming relative proportions remain. **Use selected team as job reference** is
+in Layout; **Rebuild selected team** and **Open finished JPEG** are above the preview.
 
-The desktop includes a team queue, large panoramic preview, athlete list,
-inch-based composition controls, and a portrait editor for head boxes and
-anatomical head/foot anchors. Reviewers can change height order, row counts,
-row/slot assignments, exclusions and individual placement without changing PNGs.
-Saved jobs retain manual corrections, source calibration, template presets and
-export history. Current source preflight and conservative visibility checks still
-apply; physical-height recovery is not automatic in this milestone.
+**Start / apply settings** builds new teams and updates completed teams whose
+saved preview settings, templates, row CSV or manual corrections changed. Preview
+and full-resolution rendering use the same layout, recorded with the master.
+The current JPEG keeps its Completed filename; prior masters remain protected.
+Changed images are delivered once as a new version, including a new sample copy.
+Unchanged teams resume without rendering or resending consumed prints. A changed
+preview is labelled **Settings pending** until explicitly applied. Originals stay intact.
+Completed teams pick up newly configured delivery folders without rendering again.
+**Job → Send completed teams (missing deliveries only)** releases copies omitted
+by a comparison-only rebuild. Already delivered/consumed prints remain protected.
+Normal Start sends configured copies; export-only rebuilds still skip both upload
+and sample folders. The app shows configured folders and pending delivery failures.
 
-Use **Choose team folder…** to select athlete PNGs or the parent of several team
-folders; no JSON is required. **Open saved job…** restores saved corrections.
-**Import manifest…** is the advanced option for a verified CLI manifest.
-The **Layout** tab beneath the large panorama has live row-spacing, inverted-V,
-horizontal-spacing and group-size sliders, plus requested rows and a distribution
-readout. **Auto** follows the supplied CSV; explicit requested rows preserve every
-included athlete while enforcing 16 per row. **Advanced** retains exact inch fields
-and manual row distributions.
-Choose templates and a completed-image folder, confirm unchanged capture scale
-only when verified, analyze, and correct review items. **Approve & export JPEG**
-creates a new numbered 26 × 8-inch JPEG after rechecking the reviewed sources and
-templates. It never sends files to a printer or upload service. Save the job to
-retain edits. See [desktop guide](docs/DESKTOP.md).
+**Edit team** above the preview holds only the selected team while automatic
+processing continues for everyone else. Sliders then save per-team overrides;
+job defaults stay intact. Correct athletes, rows or placement, then **Export
+selected team** to replace its existing JPEG, or **Finish editing** to return it
+to automatic processing. Rebuild prepares the selected team's draft without
+pausing the job. Manual exports share the production queue and delivery receipts;
+they wait for the current render and never create numbered duplicate exports.
+Source additions/removals and deliberate rebuilds keep the same team filename.
+Old private masters remain available for recovery. Earlier duplicate public files
+are not automatically deleted; unfamiliar or externally modified files remain protected.
 
-Mac CI also builds an Apple Silicon `.app` preview, including Python/Tk, the row
-table and the native detector. It verifies the bundle and performs a startup smoke
-test before uploading the ZIP as a workflow artifact. No Python/Xcode installation
-is needed to run that preview. It has an ad-hoc signature, not a Developer ID or
-Apple notarization; it is a development build for testing, not an event release.
+**Save & preview** keeps production paused. Select a preview-team folder, tune
+job defaults, then explicitly **Start / apply settings** when ready. A preview
+outside Incoming never enters automatic output. Each later team independently
+uses the preview team's saved capture-space sizing and floor reference. Job-wide
+head-spacing and overlap preferences use the reference's median face/upper-body
+measurements, without letting extended arms or props establish the spacing. Teams fit
+within width/top/waist limits. Shorter
+athletes keep their natural incoming sizes. Small teams remain centered. The
+foreground cover reference defaults to the placement-box bottom, with an optional
+inch-valued override under Advanced. See [fitting rules](docs/FITTING.md).
+A disposable 2-GiB local render cache avoids decoding PNGs twice during
+automatic processing; original file hashes are verified before using cached pixels.
+Final rendering remains full resolution and proportional. A visible **Reset placement**
+action restores a centered formation. Job setup can disable face-centered spacing
+to use only transparency. Changed canvas geometry, invalid sources and unsafe deliveries remain
+recoverable exceptions. The correction pane is available on demand.
+
+A separate metadata-only check runs every **10 seconds**, including while setup is
+paused or another team is rendering. New folders/files appear automatically; deleted
+files and stale corrections are removed. Surviving/renamed files retain annotations
+when the filesystem supplies a stable file identity. **Refresh preview** forces an
+immediate folder reconciliation before rebuilding the preview.
+
+**Exclude / restore athlete** holds only the selected team for editing and applies
+the change immediately; other teams continue. Fast mode no longer presents head approval
+as a required correction. Exact copied images remain duplicate errors; renaming the
+copy does not change its content, but removing/excluding it clears the hold.
+
+Finished masters are retained locally under the job's application-support state.
+The configured Completed folder contains the JPEGs directly, with no per-team
+subfolders. Completed status requires a verified visible export; missing archive
+copies are restored from retained masters. Upload/print folders receive separate
+once-only copies, so consumed printing is not resent during archive recovery.
+Portable exclusive rename supports destination volumes without hard links.
+Legacy missing masters are imported from verified copies or rebuilt locally without
+resending old print deliveries. **Open finished JPEG** above the preview opens the retained
+master. **Job → Open completed folder** opens the visible archive.
+**Rebuild all exports (no printing)** creates a new batch folder, preserving old
+JPEGs, and queues all teams with current job settings; explicitly Start when ready.
+It does not resend upload or sample-print copies. **Save production report…** saves
+team statuses, output checks and recent logs without photographs.
+See [recovery behavior](docs/RECOVERY.md).
+
+The watcher still waits for stable folders, supports team.ready, verifies sources
+before publication, tracks delivery in SQLite, prevents duplicate printing and
+resumes interruptions. Sources remain untouched in Incoming; automatic source archival
+is not yet implemented. Very large teams or conflicting row/placement settings
+or naturally shorter athletes can require looser than three-quarter framing; an informational message explains
+this without blocking automatic output or changing the selected CSV rows.
+
+After installing the editable package, use `pilot-teambuilder-desktop` or
+`pilot-teambuilder-desktop --demo`. Apple Silicon CI builds a self-contained app
+including the native offline detector; no Python or Xcode is needed on the test
+Mac. The app is ad-hoc signed, unnotarized and still requires real-photo/event
+validation. See the [desktop guide](docs/DESKTOP.md) for templates, color naming,
+scale, transfer handoff and print-recovery behavior.
 
 ## Run and test
 
@@ -142,8 +211,8 @@ Use `--rows /path/to/row_counts.csv` to select an external row table.
   placement within the default 22 × 6-inch area at (1, 0.75) inches.
 - Inch-based composition settings and explicit manual row/slot assignment,
   exclusions/restoration, and per-athlete inch offsets in the engine API.
-- Case-insensitive `_default` template discovery, duplicate detection, 3:1
-  validation, alpha validation, and two-layer decoded cache.
+- Case-insensitive `_default` template discovery, duplicate detection, 24 × 8 artwork / 26 × 8
+  print-template handling, alpha validation, and two-layer decoded cache.
 - Serial PNG compositing, rotated identification strip adapted from PanoBuilder,
   verified JPEG publication, source-bound checks, no overwrite, stage timing.
 - Conservative face-obstruction review flags and hard failures for missing,

@@ -332,8 +332,8 @@ class DesktopSmokeTests(unittest.TestCase):
                 app._live_change("group_scale", "90", 1)
                 self.assertIn("disabled", app.export_button.state())
                 self.assertIsNotNone(app.live_timer)
-                # Clicking export while a slider is pending updates the preview first.
-                app.export()
+                # Pending sliders invalidate export until their preview is ready.
+                app._flush_live()
                 self.assertFalse(app.exporting)
                 wait_for(lambda: app.view is not old)
                 self.assertEqual(app.session.manifest["settings"]["group_scale"], 0.9)
@@ -409,8 +409,10 @@ class DesktopSmokeTests(unittest.TestCase):
                 with patch(
                     "pilot_teambuilder.app.messagebox.askyesno", return_value=True
                 ):
-                    app.export()
-                wait_for(lambda: not app.exporting)
+                    app._live_change('y_offset_in', '0.125', .125)
+                    app.export()  # Waits for the pending corrected preview, then exports it.
+                    wait_for(lambda: app.exporting)
+                    wait_for(lambda: not app.exporting)
                 self.assertTrue(app.export_destination.is_file(), app.status.get())
                 with Image.open(app.export_destination) as image:
                     self.assertEqual(image.size, (7800, 2400))
@@ -512,6 +514,87 @@ class DesktopSmokeTests(unittest.TestCase):
                 gate.set()
                 self._close_live(root, app)
 
+    def test_edit_and_replace_one_team_while_other_teams_keep_processing(self):
+        import tkinter as tk
+        from threading import Event
+
+        from test_fast_placement import NoDetector
+        from pilot_teambuilder.app import TeamBuilderApp
+        from pilot_teambuilder.desktop_engine import DesktopEngine
+        from pilot_teambuilder.production import ProductionEngine, file_hash
+        from pilot_teambuilder.synthetic import athletes, write_sources
+
+        gate, entered = Event(), Event()
+        renders = []
+        class GatedEngine(ProductionEngine):
+            def _render_master(self, job, team, folder, *args, **kwargs):
+                result = super()._render_master(job, team, folder, *args, **kwargs)
+                renders.append(folder.name)
+                if folder.name == 'B Team':
+                    entered.set()
+                    if not gate.wait(30):
+                        raise RuntimeError('Test gate was not released')
+                return result
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            job = self._live_job(folder)
+            source = Path(job['incoming']) / 'A Team'
+            write_sources(source, athletes(5))
+            original_sources = {p: file_hash(p) for p in source.glob('*.png')}
+            root = tk.Tk()
+            with patch('pilot_teambuilder.app.ProductionEngine', side_effect=lambda state: GatedEngine(state, NoDetector())), \
+                 patch('pilot_teambuilder.app.DesktopEngine', side_effect=lambda state: DesktopEngine(state, NoDetector())):
+                app = TeamBuilderApp(root, folder / 'state', job)
+                app.inventory_interval = .05
+                failures = []
+                root.report_callback_exception = lambda *error: failures.append(error)
+                try:
+                    app.toggle_monitor()
+                    self._wait_live(root, app, lambda: app.session.job['teams'] and app.session.team.get('production', {}).get('state') == 'Completed'
+                                    and app.view is not None and not app.view_pending)
+                    target = Path(app.session.team['production']['published_output'])
+                    original_hash = file_hash(target)
+                    defaults = deepcopy(app.session.job['job_settings'])
+                    write_sources(Path(job['incoming']) / 'B Team', athletes(4))
+                    write_sources(Path(job['incoming']) / 'C Team', athletes(3))
+                    app.production_next = 0
+                    self._wait_live(root, app, entered.is_set)
+                    self.assertTrue(app.production_busy)
+                    app.edit_button.invoke()
+                    self.assertTrue(app.monitoring)
+                    self.assertNotIn('disabled', app.layout_sliders['head_spacing_ratio'].state())
+                    app._live_change('head_spacing_ratio', '2.4', .05)
+                    self._wait_live(root, app, lambda: not app.view_pending and app.live_timer is None
+                                    and app.view.analysis.report['settings']['head_spacing_ratio'] == 2.4)
+                    self.assertEqual(app.session.job['job_settings'], defaults)
+                    self.assertEqual(app.session.team['settings_override']['head_spacing_ratio'], 2.4)
+                    app.rebuild_button.invoke()
+                    self._wait_live(root, app, lambda: not app.view_pending)
+                    app.export_button.invoke()
+                    self.assertTrue(app.exporting)
+                    self.assertTrue(app.monitoring)
+                    self.assertFalse(gate.is_set())
+                    gate.set()
+                    self._wait_live(root, app, lambda: not app.exporting and sum(t.get('production', {}).get('state') == 'Completed' for t in app.session.job['teams']) == 3)
+                    self.assertEqual(app.export_destination, target)
+                    self.assertNotEqual(file_hash(target), original_hash)
+                    self.assertFalse(app.session.team.get('edit_hold'))
+                    self.assertEqual(len(list(Path(job['output']).rglob('*.jpg'))), 3)
+                    self.assertEqual(file_hash(folder / 'Print' / target.name), file_hash(target))
+                    self.assertEqual(renders.count('A Team'), 2)
+                    self._wait_live(root, app, lambda: not app.view_pending and 'disabled' not in app.export_button.state())
+                    app.export_button.invoke()
+                    self._wait_live(root, app, lambda: not app.exporting)
+                    self.assertEqual(app.export_destination, target)
+                    self.assertEqual(renders.count('A Team'), 2, 'An unchanged correction must reuse its tracked master')
+                    self.assertEqual(len(list(Path(job['output']).rglob('*.jpg'))), 3)
+                    self.assertEqual(app.session.job['job_settings'], defaults)
+                    self.assertEqual(original_sources, {p: file_hash(p) for p in original_sources})
+                    self.assertFalse(failures, failures)
+                finally:
+                    gate.set()
+                    self._close_live(root, app)
+
     def test_live_exclusion_and_deleted_file_recovery_while_watching(self):
         import tkinter as tk
         from threading import Event
@@ -556,10 +639,15 @@ class DesktopSmokeTests(unittest.TestCase):
                     app.show_review()
                     root.update()
                     app.exclude_button.invoke()  # Actual button, even while worker is busy.
-                    self.assertFalse(app.monitoring)
-                    self.assertTrue(app.deferred_exclusions)
+                    self.assertTrue(app.monitoring)
+                    self.assertTrue(app.session.team.get('edit_hold'))
+                    self.assertTrue(app.session.entry(identity)['excluded'])
                     gate.set()
-                    self._wait_live(root, app, lambda: app.monitoring and app.session.team.get('production', {}).get('state') == 'Completed')
+                    self._wait_live(root, app, lambda: not app.production_busy and app.view is not None and app.view.analysis.layout is not None)
+                    self.assertEqual(app.teams.item('0', 'values')[1], 'Editing')
+                    self.assertFalse(list((folder / 'Print').glob('*.jpg')))
+                    app.edit_button.invoke()  # Finish only this draft; other teams never paused.
+                    self._wait_live(root, app, lambda: app.session.team.get('production', {}).get('state') == 'Completed')
                     self.assertTrue(app.session.entry(identity)['excluded'])
                     self.assertEqual(len(list((folder / 'Print').glob('*.jpg'))), 1)
                     bad.unlink()

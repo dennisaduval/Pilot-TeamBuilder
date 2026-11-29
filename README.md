@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.14.0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.15.0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -16,7 +16,7 @@ approval. Saved job-wide settings include templates, color variants, the selecte
 row CSV, common athlete size (up to 300%), overlap, placement and delivery locations.
 The visible header/window version identifies the actual installed build.
 The download uses the same version, including the outer CI ZIP:
-`Pilot-TeamBuilder-0.14.0-macOS-arm64-preview.zip`. Package metadata, the app
+`Pilot-TeamBuilder-0.15.0-macOS-arm64-preview.zip`. Package metadata, the app
 bundle, release manifest and download names are verified together during CI.
 Nested team folders are discovered recursively. The default production path uses
 cached face/eye anchors with bounded upper-body spacing adjustments. Missed or
@@ -53,6 +53,17 @@ by a comparison-only rebuild. Already delivered/consumed prints remain protected
 Normal Start sends configured copies; export-only rebuilds still skip both upload
 and sample folders. The app shows configured folders and pending delivery failures.
 
+**Edit team** above the preview holds only the selected team while automatic
+processing continues for everyone else. Sliders then save per-team overrides;
+job defaults stay intact. Correct athletes, rows or placement, then **Export
+selected team** to replace its existing JPEG, or **Finish editing** to return it
+to automatic processing. Rebuild prepares the selected team's draft without
+pausing the job. Manual exports share the production queue and delivery receipts;
+they wait for the current render and never create numbered duplicate exports.
+Source additions/removals and deliberate rebuilds keep the same team filename.
+Old private masters remain available for recovery. Earlier duplicate public files
+are not automatically deleted; unfamiliar or externally modified files remain protected.
+
 **Save & preview** keeps production paused. Select a preview-team folder, tune
 job defaults, then explicitly **Start / apply settings** when ready. A preview
 outside Incoming never enters automatic output. Each later team independently
@@ -76,8 +87,8 @@ files and stale corrections are removed. Surviving/renamed files retain annotati
 when the filesystem supplies a stable file identity. **Refresh preview** forces an
 immediate folder reconciliation before rebuilding the preview.
 
-**Exclude / restore athlete** safely pauses an in-flight team, applies the change,
-and resumes a previously running watcher. Fast mode no longer presents head approval
+**Exclude / restore athlete** holds only the selected team for editing and applies
+the change immediately; other teams continue. Fast mode no longer presents head approval
 as a required correction. Exact copied images remain duplicate errors; renaming the
 copy does not change its content, but removing/excluding it clears the hold.
 
@@ -88,7 +99,7 @@ copies are restored from retained masters. Upload/print folders receive separate
 once-only copies, so consumed printing is not resent during archive recovery.
 Portable exclusive rename supports destination volumes without hard links.
 Legacy missing masters are imported from verified copies or rebuilt locally without
-resending old print deliveries. **Job → Open finished image** opens the retained
+resending old print deliveries. **Open finished JPEG** above the preview opens the retained
 master. **Job → Open completed folder** opens the visible archive.
 **Rebuild all exports (no printing)** creates a new batch folder, preserving old
 JPEGs, and queues all teams with current job settings; explicitly Start when ready.

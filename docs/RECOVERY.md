@@ -84,3 +84,33 @@ keeps its original delivery receipt even if nonvisual settings changed. A genuin
 changed version is a new delivery, and can print once. Ambiguous sending receipts
 still hold for review. Export-only comparison batches remain export-only until an
 explicit Send; Send itself never applies an edited preview.
+
+## Live editing and stable team filenames in 0.15
+
+The ledger now separates a team's stable output identity from the current input
+content. Its output scope uses the incoming root, relative team folder and saved
+output-set identity. The first upgrade adopts the existing receipt's basename,
+including earlier deliberate rebuilds. Later exclusions, additions, deletions or
+rebuild nonces update that same JPEG. A separate explicit comparison batch creates
+a new output set. Moving the Completed directory keeps the saved identity.
+
+Receipts record `input_content` separately from `render_request`. A changed input
+or explicitly exported review signature must render again even when global Apply
+is disabled. Private revision paths include content and settings; older masters
+remain intact. Legacy receipts are adopted without rendering or printing when
+the current content can be matched to their old identity. Source hashes, tracked
+destination digests, atomic copy publication and ambiguous-print protection remain.
+
+`ProductionControl` holds a selected team with an editing token and generation.
+Editing invalidates in-flight generations, even if a hold is subsequently released.
+Private rendering and source checks run outside its lock; only final public
+renames/receipts run inside. An edit cannot interrupt that short final transaction.
+Other teams continue, and late automatic results cannot overwrite the held draft.
+Holds and layout overrides persist in the saved job; the UI rebinds them on reopen.
+
+Manual Export uses the same worker, stable identity, master history and delivery
+receipts as the watcher. It validates the reviewed signature against current
+sources and geometry. It queues after the active render, releases the hold only
+after a verified visible export, and retains the draft on failure. An unchanged
+JPEG retains its once-only print receipt. Earlier untracked duplicate files are
+not deleted; externally edited files still cannot be silently replaced.

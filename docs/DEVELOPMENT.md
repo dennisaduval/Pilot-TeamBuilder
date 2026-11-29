@@ -1110,3 +1110,57 @@ width stopped at approximately 12.77 inches because of the waist limit; the rule
 does not stretch a waist-limited formation to fill 22 inches. This verifies
 capture-coordinate/render behavior, not native detection accuracy or event-template
 appearance.
+
+## 2026-11-29 — 0.15.0, edit during production and replace corrected team exports
+
+Dennis reported that automatic processing prevented team edits, and that selected
+Rebuild/Export created another file instead of correcting the original. The UI's
+global processing guard and independent numbered manual-export path caused these
+two behaviors. This release unifies selected exports with the production engine.
+
+**Edit team / Finish editing** is visible beside Rebuild above the preview. A
+persisted per-team hold protects the selected draft while other teams continue.
+Layout controls save `settings_override` only for that team; source corrections,
+manual rows/ranks, exclusions and individual moves remain intact. A menu action
+removes the team's slider overrides. Rebuild now prepares a held preview without
+pausing the job. Export commits it through the serial production worker; Finish
+returns it to automatic processing, including when the last run only sent existing
+versions. Saved holds are rebound when reopening a job. Manual export briefly
+locks editing, but neither editing nor a queued correction globally pauses the job.
+
+`ProductionControl` serializes final publication with editing tokens and source
+epochs. A hold started during rendering blocks remaining public copies; a later
+release cannot revive the old generation. Private masters can finish, preserving
+work, and other teams continue. Worker-result merging cannot erase a held draft.
+Stage-copy failures remove temporary files and do not create sending receipts.
+Pending slider changes build their current preview before an explicit Export.
+Failed corrections keep their draft and do not stop unrelated automatic work.
+
+A new outputs registry binds incoming root, relative team folder and output set to
+one stable key/basename. Content fingerprints and rebuild nonces are separate
+receipt inputs. Existing 0.14/older filenames are adopted on upgrade; corrected
+layouts and source changes replace that tracked public JPEG. Private revisions
+retain the old master. Manual export reconciles the selected source list and
+verifies its reviewed signature, preventing an added/deleted image from being
+silently ignored. No-op inventory refreshes preserve the raw manifest/signature.
+Explicitly approved warnings can export without being trapped by the automatic
+review cache; invalid sources/out-of-bounds placements remain blocked.
+
+Completed, Upload and Samples share the same corrected filename. Repeated exports
+of identical pixels reuse the master and once-only delivery receipts. A new
+changed JPEG can deliver/print once. The comparison-only **Rebuild all exports**
+action intentionally retains separate batches. Earlier duplicate files are not
+deleted automatically, unknown/externally changed outputs remain protected, and
+original athlete PNGs are never modified. No fitting rule or layout revision was
+changed, and no new runtime dependency was added.
+
+Regression coverage adds live editing/late render and stage-copy races, saved
+holds, local overrides, stable filenames after rebuilds/source changes, legacy
+receipt adoption without reprinting, explicit preview export, stale-preview
+rejection and publication locking. The actual Tk flow edits and queues a selected
+correction during another team's gated render, verifies the rest of the queue
+finishes and re-export produces no duplicate; the exclusion/recovery flow now
+checks that the watcher never pauses. Existing full-resolution 50-team delivery,
+preview/output parity, crash recovery and release metadata checks remain.
+Final CI results, verified versioned download and platform-specific limitations
+are recorded in PR #4. Customer photographs remain outside GitHub/CI.

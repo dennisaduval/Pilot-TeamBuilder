@@ -61,12 +61,12 @@ def reconcile_team(team, fresh):
             entry['id'] = 'source-' + stamp(name)[:20]
         entries.append(entry)
     if {e['id'] for e in entries} != {e['id'] for e in manifest['athletes']}:
-        manifest.setdefault('corrections', {}).pop('rows', None)
+        manifest.get('corrections', {}).pop('rows', None)
         team.pop('requested_rows', None)
     manifest['athletes'] = entries
     manifest['team_name'] = fresh['manifest']['team_name']
     live = {e['id'] for e in entries}
-    corrections = manifest.setdefault('corrections', {})
+    corrections = manifest.get('corrections', {})
     if 'offsets_in' in corrections:
         corrections['offsets_in'] = {k: v for k, v in corrections['offsets_in'].items() if k in live}
     for key in ('anchors', 'review_hashes'):
@@ -141,14 +141,18 @@ def apply_inventory(job, scan):
     return result
 
 
-def merge_processing_result(current, result, submitted):
+def merge_processing_result(current, result, submitted, *, editor_source=None, editor_token=None):
     """Only adopt worker inventories when the UI has not edited/refreshed them."""
     updated = deepcopy(current)
+    if not updated.get('output_set') and result['job'].get('output_set'):
+        updated['output_set'] = result['job']['output_set']
     selected = updated['teams'][updated['selected_team']]['manifest']['source_folder'] if updated['teams'] else None
     before = {t['manifest']['source_folder']: t for t in submitted.get('teams', [])}
     local = {t['manifest']['source_folder']: t for t in updated['teams']}
     for remote in result['job']['teams']:
         source = remote['manifest']['source_folder']
+        if result.get('only_source') and str(Path(source).resolve()) != result['only_source']:
+            continue
         team = local.get(source)
         if team is None:
             if source in before or not Path(source).is_dir():
@@ -157,15 +161,23 @@ def merge_processing_result(current, result, submitted):
             updated['teams'].append(team)
             local[source] = team
         old = before.get(source)
-        edited = old is not None and team['manifest'] != old['manifest']
+        held = team.get('edit_hold')
+        allowed_editor = source == editor_source and bool(editor_token) and held == editor_token
+        if held and not allowed_editor:
+            continue  # A late automatic result cannot release or replace a draft.
+        edited = old is not None and (team['manifest'] != old['manifest'] or any(
+            team.get(k) != old.get(k) for k in ('settings_override', 'rebuild_nonce', 'edit_hold', 'apply_team_settings')))
         refreshed = old is not None and team.get('inventory_version') != old.get('inventory_version')
         changed = edited or (refreshed and team.get('inventory_version') != remote.get('inventory_version'))
         if not edited and not refreshed:
-            for key in ('manifest', 'file_identities', 'inventory_version', 'content_identity'):
+            for key in ('manifest', 'file_identities', 'inventory_version', 'content_identity', 'output_identity'):
                 if key in remote:
                     team[key] = deepcopy(remote[key])
         status = result['statuses'].get(str(Path(source).resolve()), {'state': 'Preview only'} if team.get('preview_only') else {})
-        team['production'] = {'state': 'Queued'} if changed and not team.get('preview_only') else deepcopy(status)
+        if source in result['statuses'] or team.get('preview_only'):
+            team['production'] = {'state': 'Queued'} if changed and not team.get('preview_only') else deepcopy(status)
+        if not changed and status.get('state') == 'Completed' and not remote.get('apply_team_settings'):
+            team.pop('apply_team_settings', None)
     if not updated.get('capture_canvas'):
         updated['capture_canvas'] = result['job'].get('capture_canvas')
     if not updated.get('composition_reference') and result['job'].get('composition_reference'):

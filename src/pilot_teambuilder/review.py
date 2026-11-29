@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 from copy import deepcopy
+from dataclasses import asdict
 from pathlib import Path
 
 from .composition import center_out_slots
@@ -14,7 +15,7 @@ from .manifests import inventory, load_manifest, manifest_from_data
 from .model import CompositionSettings
 from .publication import publish_exclusive
 from .rows import validate_rows
-from .styles import LARGE_DEFAULTS, default_large_style, large_style_applies, validate_large_style
+from .styles import LARGE_DEFAULTS, default_large_style, effective_settings, large_style_applies, validate_large_style, validate_team_overrides
 
 
 def fingerprint(data) -> str:
@@ -47,6 +48,7 @@ def new_job(incoming: Path, name: str | None = None, *, allow_empty=False) -> di
         "incoming": str(incoming),
         "templates": str(incoming.parent / "Templates/Team"),
         "output": str(incoming.parent / "Completed Teams"),
+        'output_set': fingerprint(str(incoming.parent / 'Completed Teams')),
         "row_csv": "",
         "template_presets": {},
         "retained_capture": True,
@@ -164,6 +166,9 @@ def validate_job(job: dict, base_dir: Path, *, for_production=False):
             raise ValueError("Invalid team in saved job.")
         if type(team.get("preview_only", False)) is not bool:
             raise ValueError("Invalid preview-only team flag.")
+        if team.get('edit_hold') is not None and (not isinstance(team['edit_hold'], str) or not team['edit_hold']):
+            raise ValueError('Invalid team editing hold.')
+        validate_team_overrides(team.get('settings_override', {}))
         request = team.get('delivery_request')
         if request is not None and (not isinstance(request, dict) or set(request) != {'token', 'rebuild_nonce'}
                                     or not isinstance(request.get('token'), str) or not request['token']
@@ -259,6 +264,8 @@ class JobStore:
 
 def upgrade_job(job):
     result = deepcopy(job)
+    if result.get('output'):
+        result.setdefault('output_set', fingerprint(str(Path(result['output']).resolve())))
     settings = result.setdefault("job_settings", {})
     if result.get("framing_version", 0) < 2:
         settings["foreground_framing"] = 1.0
@@ -304,6 +311,7 @@ def prepare_export_rebuild(job):
     previous = Path(result['output'])
     result.pop('delivery_only_start', None)
     result['output'] = str(previous / ('Rebuilt-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid4().hex[:4]))
+    result['output_set'] = uuid4().hex
     for team in result['teams']:
         if team.get('preview_only'):
             continue
@@ -313,6 +321,8 @@ def prepare_export_rebuild(job):
         team.pop('production', None)
         team.pop('edited_completed', None)
         team.pop('delivery_request', None)
+        team.pop('content_identity', None)
+        team.pop('output_identity', None)
     validate_job(result, Path.cwd(), for_production=True)
     return result
 
@@ -366,6 +376,16 @@ class ReviewSession:
         return next(e for e in self.manifest["athletes"] if e["id"] == identity)
 
     def settings(self, values: dict):
+        if self.job['teams'] and (self.team.get('edit_hold') or self.team.get('settings_override')):
+            current = asdict(CompositionSettings()) | effective_settings(self.job, self.team)
+            candidate = current | values
+            CompositionSettings(**candidate).validate()
+            base_team = dict(self.team)
+            base_team.pop('settings_override', None)
+            base = asdict(CompositionSettings()) | effective_settings(self.job, base_team)
+            self.team['settings_override'] = {k: v for k, v in candidate.items() if v != base[k]}
+            self.touch()
+            return
         scoped = bool(self.job['teams'] and large_style_applies(self.job, self.team))
         general = {k: v for k, v in values.items() if not scoped or k not in LARGE_DEFAULTS}
         candidate = {**self.job.get("job_settings", {}), **general}

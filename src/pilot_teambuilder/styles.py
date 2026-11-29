@@ -1,5 +1,7 @@
 """Job-scoped spacing for large teams without changing smaller team defaults."""
 
+from dataclasses import fields
+from math import isfinite
 from pathlib import Path
 
 from .model import CompositionSettings
@@ -50,8 +52,20 @@ def large_style_applies(job, team, table=None):
                 and len(row_counts(job, team, table)) >= 3)
 
 
+def validate_team_overrides(overrides):
+    if (not isinstance(overrides, dict) or set(overrides) - {f.name for f in fields(CompositionSettings)}
+            or any(type(v) not in (int, float) for v in overrides.values())):
+        raise ValueError('Invalid team layout overrides.')
+    if any(not isfinite(v) for v in overrides.values()):
+        raise ValueError('Team layout overrides must be finite.')
+
+
 def effective_settings(job, team, table=None):
     settings = dict(job.get('job_settings') or team['manifest'].get('settings', {}))
     if large_style_applies(job, team, table):
         settings.update(LARGE_DEFAULTS | job['large_team_style']['settings'])
+    overrides = team.get('settings_override', {})
+    validate_team_overrides(overrides)
+    settings.update(overrides)
+    CompositionSettings(**settings).validate()
     return settings

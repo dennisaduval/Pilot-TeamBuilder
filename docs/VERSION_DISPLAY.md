@@ -19,7 +19,7 @@ Chat on 2026-11-29: `Pilot-{Application}-{Version}-{Platform}-{Architecture}-{Ch
 Both the downloaded outer artifact and the enclosed distribution ZIP must include
 the version shown in the UI. Internal application/folder names may stay stable.
 
-TeamBuilder 0.14.0 produces `Pilot-TeamBuilder-0.14.0-macOS-arm64-preview.zip`.
+TeamBuilder 0.15.0 produces `Pilot-TeamBuilder-0.15.0-macOS-arm64-preview.zip`.
 The preview channel is explicit; the numeric version follows semantic versioning.
 `pilot_teambuilder.__version__` supplies UI/window text, dynamic Python package
 metadata, both bundle version fields and `VolumePilot-release.json`. The build

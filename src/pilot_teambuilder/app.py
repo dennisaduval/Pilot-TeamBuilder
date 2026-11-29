@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tkinter as tk
@@ -23,6 +22,7 @@ from .desktop_engine import DesktopEngine, LatestWorker
 from .inventory_watch import InventoryScanner, apply_inventory, merge_processing_result
 from .model import PPI, CompositionSettings
 from .production import ProductionEngine
+from .production_control import ProductionControl
 from .review import (
     JobStore,
     ReviewSession,
@@ -95,11 +95,17 @@ class TeamBuilderApp:
         self.worker = LatestWorker(lambda path=cache_path: DesktopEngine(path))
         self.token = 0
         self.view = None
+        self.view_pending = False
         self.selected_id = None
         self.exporting = False
         self.monitoring = False
         self.production_busy = False
         self.production_worker = None
+        self.production_worker_identity = None
+        self.production_control = ProductionControl()
+        self.pending_team_export = None
+        self.active_team_export = None
+        self.export_after_view = False
         self.production_cancel = Event()
         self.production_snapshot = None
         self.production_next = 0.0
@@ -111,8 +117,6 @@ class TeamBuilderApp:
         self.inventory_force = False
         self.inventory_refresh_preview = False
         self.job_generation = 0
-        self.deferred_exclusions = []
-        self.resume_after_edit = False
         self.saved_fingerprint = None
         self.closed = False
         self.export_destination = None
@@ -151,6 +155,7 @@ class TeamBuilderApp:
         self.center_guides = tk.BooleanVar(root, True)
         self.setup_summary = tk.StringVar(root, "Choose hotfolder → Preview team → Set job defaults → Start when ready")
         self.monitor_caption = tk.StringVar(root, "Start / apply settings")
+        self.edit_caption = tk.StringVar(root, 'Edit team')
         self._theme()
         self._build()
         self.root.title(f"Pilot TeamBuilder {__version__} · VolumePilot")
@@ -255,6 +260,8 @@ class TeamBuilderApp:
             for label, callback in group:
                 menu.add_command(label=label, command=self._guard(callback))
         self.job_menu = menu
+        menu.add_separator()
+        menu.add_command(label='Use job layout for selected team', command=self._team_guard(self.restore_job_layout))
         menu_button.configure(menu=menu)
         menu_button.pack(side="right", padx=4)
         ttk.Label(self.root, textvariable=self.setup_summary, style="Sub.TLabel",
@@ -290,13 +297,15 @@ class TeamBuilderApp:
         main.add(center, weight=4)
         team_header = ttk.Frame(center)
         team_header.grid(row=0, column=0, sticky='ew')
-        self.rebuild_button = ttk.Button(team_header, text='Rebuild selected team', command=self._guard(self.rebuild_selected))
+        self.rebuild_button = ttk.Button(team_header, text='Rebuild selected team', command=self._team_guard(self.rebuild_selected))
         self.rebuild_button.pack(side='right')
         self.finished_button = ttk.Button(team_header, text='Open finished JPEG', command=self._guard(self.open_finished_image))
         self.finished_button.pack(side='right', padx=6)
+        self.edit_button = ttk.Button(team_header, textvariable=self.edit_caption, command=self.toggle_team_edit)
+        self.edit_button.pack(side='right', padx=(0, 6))
         title = ttk.Label(team_header, textvariable=self.title, style='Title.TLabel')
         title.pack(side='left', fill='x', expand=True)
-        team_header.bind('<Configure>', lambda e: title.configure(wraplength=max(180, e.width - self.rebuild_button.winfo_reqwidth() - self.finished_button.winfo_reqwidth() - 20)))
+        team_header.bind('<Configure>', lambda e: title.configure(wraplength=max(150, e.width - self.rebuild_button.winfo_reqwidth() - self.finished_button.winfo_reqwidth() - self.edit_button.winfo_reqwidth() - 30)))
         self.canvas = tk.Canvas(
             center, background=INSTRUMENT, highlightthickness=0, height=340
         )
@@ -441,8 +450,8 @@ class TeamBuilderApp:
         tools = self.layout_tools = ttk.Frame(page)
         tools.pack(fill="x", pady=(8, 0))
         ttk.Label(tools, textvariable=self.settings_scope, style="Sub.TLabel").pack(side="left")
-        ttk.Button(tools, text="Reset placement", command=self._guard(self.reset_placement)).pack(side="right", padx=5)
-        ttk.Button(tools, text="Reset automatic fit", command=self._guard(self.fit_largest)).pack(side="right", padx=5)
+        ttk.Button(tools, text="Reset placement", command=self._team_guard(self.reset_placement)).pack(side="right", padx=5)
+        ttk.Button(tools, text="Reset automatic fit", command=self._team_guard(self.fit_largest)).pack(side="right", padx=5)
         ttk.Button(tools, text="Fix a detection / placement…", command=self.show_review).pack(side="right")
         self._refresh_readouts()
 
@@ -454,7 +463,7 @@ class TeamBuilderApp:
                 readout.set("—")
 
     def _live_change(self, key, value, step):
-        if self.loading_form or self.exporting or self.production_busy or self.monitoring:
+        if self.loading_form or not self._team_editable():
             return
         self.values[key].set(f"{round(float(value) / step) * step:.3f}")
         self._refresh_readouts()
@@ -464,7 +473,7 @@ class TeamBuilderApp:
         if self.live_timer is not None:
             self.root.after_cancel(self.live_timer)
         self.export_button.state(["disabled"])
-        self.live_timer = self.root.after(180, self._guard(self._flush_live))
+        self.live_timer = self.root.after(180, self._team_guard(self._flush_live))
 
     def _flush_live(self):
         if self.live_timer is None:
@@ -498,7 +507,7 @@ class TeamBuilderApp:
         self.distribution.set(" / ".join(map(str, counts)) if counts else "—")
 
     def apply_requested_rows(self, event=None):
-        if not self.session or not self.session.job["teams"] or self.exporting or self.production_busy:
+        if not self.session or not self.session.job["teams"] or not self._team_editable():
             return
         self._flush_live()
         value = self.requested_rows.get()
@@ -534,12 +543,12 @@ class TeamBuilderApp:
                 to=300 if key == "group_scale" else 100,
                 increment=step,
                 width=8,
-                command=self._guard(self.apply_settings),
+                command=self._team_guard(self.apply_settings),
             )
             spin.grid(row=row, column=1, sticky="e", padx=(8, 0))
-            spin.bind("<Return>", lambda e: self._guard(self.apply_settings)())
+            spin.bind("<Return>", lambda e: self._team_guard(self.apply_settings)())
         ttk.Button(
-            page, text="Apply composition", command=self._guard(self.apply_settings)
+            page, text="Apply composition", command=self._team_guard(self.apply_settings)
         ).grid(row=len(fields), column=0, columnspan=2, sticky="ew", pady=(10, 18))
         ttk.Label(page, text="Rows · back to front").grid(
             row=len(fields) + 1, column=0, columnspan=2, sticky="w"
@@ -547,11 +556,11 @@ class TeamBuilderApp:
         ttk.Entry(page, textvariable=self.row_counts, width=15).grid(
             row=len(fields) + 2, column=0, sticky="ew", pady=6
         )
-        ttk.Button(page, text="Apply rows", command=self._guard(self.apply_rows)).grid(
+        ttk.Button(page, text="Apply rows", command=self._team_guard(self.apply_rows)).grid(
             row=len(fields) + 2, column=1, padx=(6, 0)
         )
         ttk.Button(
-            page, text="Use automatic rows", command=self._guard(self.auto_rows)
+            page, text="Use automatic rows", command=self._team_guard(self.auto_rows)
         ).grid(row=len(fields) + 3, column=0, columnspan=2, sticky="ew")
         ttk.Button(
             page,
@@ -584,7 +593,7 @@ class TeamBuilderApp:
             text="Drag a corrected head box if needed. Height/feet markers are optional overrides.",
             style="Sub.TLabel", wraplength=275)
         self.head_help.pack(anchor="w", pady=(0, 7))
-        self.confirm_head_button = ttk.Button(page, text="Confirm shown head box", command=self._guard(self.confirm_head))
+        self.confirm_head_button = ttk.Button(page, text="Confirm shown head box", command=self._team_guard(self.confirm_head))
         self.confirm_head_button.pack(fill="x")
         controls = ttk.Frame(page)
         controls.pack(fill="x", pady=6)
@@ -594,7 +603,7 @@ class TeamBuilderApp:
             ("Taller", lambda: self.rank(True)),
             ("Shorter", lambda: self.rank(False)),
         ):
-            ttk.Button(controls, text=text_, command=self._guard(action), width=6).pack(
+            ttk.Button(controls, text=text_, command=self._team_guard(action), width=6).pack(
                 side="left", padx=(0, 3)
             )
         rows = ttk.Frame(page)
@@ -603,7 +612,7 @@ class TeamBuilderApp:
         ttk.Spinbox(rows, textvariable=self.target_row, from_=1, to=100, width=4).pack(
             side="left", padx=6
         )
-        ttk.Button(rows, text="Move", command=self._guard(self.move_row)).pack(
+        ttk.Button(rows, text="Move", command=self._team_guard(self.move_row)).pack(
             side="left"
         )
         self.exclude_button = ttk.Button(page, text="Exclude / restore athlete", command=self.exclude)
@@ -615,7 +624,8 @@ class TeamBuilderApp:
     def reset_placement(self):
         if not self.session or not self.session.job["teams"]:
             return
-        self.stop_monitor()
+        if not self._team_editing():
+            self.stop_monitor()
         self.session.manifest.setdefault("corrections", {})["offsets_in"] = {}
         self.session.settings({"x_offset_in": 0.0, "y_offset_in": 0.0})
         self.session.touch()
@@ -625,9 +635,11 @@ class TeamBuilderApp:
     def fit_largest(self):
         if not self.session or not self.session.job["teams"]:
             return
-        self.stop_monitor()
+        if not self._team_editing():
+            self.stop_monitor()
         job = self.session.job
-        job["base_scale"] = None
+        if not self._team_editing():
+            job["base_scale"] = None
         self.session.settings({"group_scale": 1.0})
         self._load_team()
         self._autosave()
@@ -794,18 +806,100 @@ class TeamBuilderApp:
         page.columnconfigure(1, weight=1)
         dialog.grab_set()
 
-    def stop_monitor(self, preserve_edit_resume=False):
-        if not preserve_edit_resume:
-            self.resume_after_edit = False
+    def stop_monitor(self):
         self.monitoring = False
         self.production_cancel.set()
         self.monitor_caption.set("Start / apply settings")
-        if not self.production_busy:
-            for slider in self.layout_sliders.values():
-                slider.state(["!disabled"])
-            self.rows_picker.configure(state="readonly")
-            if self.view and self.view.analysis.layout and self.view.templates_ready:
-                self.export_button.state(["!disabled"])
+        self._sync_edit_controls()
+
+    def _team_editing(self):
+        return bool(self.session and self.session.job['teams'] and self.session.team.get('edit_hold'))
+
+    def _team_editable(self):
+        return bool(self.session and self.session.job['teams'] and not self.exporting
+                    and (self._team_editing() or not self.monitoring and not self.production_busy))
+
+    def _sync_edit_controls(self):
+        editable = self._team_editable()
+        for slider in self.layout_sliders.values():
+            slider.state(['!disabled'] if editable else ['disabled'])
+        self.rows_picker.configure(state='readonly' if editable else 'disabled')
+        self.edit_caption.set('Finish editing' if self._team_editing() else 'Edit team')
+        self.edit_button.state(['disabled'] if self.exporting else ['!disabled'])
+        self.rebuild_button.state(['disabled'] if self.exporting else ['!disabled'])
+        if self.session and self.session.job['teams']:
+            from .styles import large_style_applies
+            self.settings_scope.set('Editing this team' if self._team_editing() else 'Team layout overrides'
+                                    if self.session.team.get('settings_override') else
+                                    '3+ row layout defaults' if large_style_applies(self.session.job, self.session.team)
+                                    else 'Job defaults (1–2 rows)')
+        valid = bool(not self.exporting and not self.view_pending and self.view and self.view.analysis.layout and self.view.templates_ready
+                     and self.live_timer is None and not any('outside athlete placement area' in i for i in self.view.analysis.layout.issues))
+        self.export_button.state(['!disabled'] if valid else ['disabled'])
+
+    def _begin_team_edit(self):
+        if not self.session or not self.session.job['teams'] or self.exporting:
+            return
+        source = self.session.manifest['source_folder']
+        token = self.session.team.get('edit_hold')
+        if not token:
+            token = self.production_control.hold(source)
+            self.session.team['edit_hold'] = token
+            self.session.touch()
+            self._autosave()
+        elif self.production_control.state(source)[1] != token:
+            self.production_control.hold(source, token)
+        self._sync_edit_controls()
+        self._update_queue()
+
+    def toggle_team_edit(self):
+        if not self.session or not self.session.job['teams'] or self.exporting:
+            return
+        if self._team_editing():
+            self._flush_live()
+            token = self.session.team.pop('edit_hold')
+            self.session.team.pop('edited_completed', None)
+            self.session.team['apply_team_settings'] = True
+            self.production_control.release(self.session.manifest['source_folder'], token)
+            self.session.touch()
+            self._autosave()
+            self._sync_edit_controls()
+            self._update_queue()
+            self.production_next = 0
+            self.status.set('Team released. Automatic processing will apply its corrections.' if self.monitoring else 'Team edits saved. Export this team or Start / apply settings when ready.')
+        else:
+            self._flush_live()
+            self._begin_team_edit()
+            self.status.set('Editing selected team only. Other teams continue; Export replaces its JPEG, or Finish editing returns it to the queue.')
+
+    def _team_guard(self, callback):
+        def guarded():
+            if self.exporting:
+                return
+            try:
+                if self.monitoring or self.production_busy:
+                    self._begin_team_edit()
+                callback()
+                self._sync_edit_controls()
+            except (ValueError, OSError, KeyError, StopIteration) as error:
+                self.status.set(str(error))
+        return guarded
+
+    def restore_job_layout(self):
+        if self.session and self.session.job['teams']:
+            self.session.team.pop('settings_override', None)
+            self.session.touch()
+            self._autosave()
+            self._load_team()
+
+    def _ensure_production_worker(self):
+        identity = fingerprint(str(Path(self.session.job['incoming']).resolve()))[:24]
+        if self.production_worker is None or self.production_worker_identity != identity or self.production_worker.stopped:
+            if self.production_worker:
+                self.production_worker.close()
+            state_dir = self.data_dir / 'Production' / identity
+            self.production_worker = LatestWorker(lambda path=state_dir: ProductionEngine(path))
+            self.production_worker_identity = identity
 
     def toggle_monitor(self):
         if self.monitoring:
@@ -824,18 +918,11 @@ class TeamBuilderApp:
             self.session.job['apply_current_settings'] = not self.session.job.pop('delivery_only_start', False)
             self._autosave()
             # A worker is scoped to one incoming job and owns its durable ledger.
-            identity = fingerprint(str(Path(self.session.job["incoming"]).resolve()))[:24]
-            if self.production_worker:
-                self.production_worker.close()
-            state_dir = self.data_dir / "Production" / identity
-            self.production_worker = LatestWorker(lambda path=state_dir: ProductionEngine(path))
+            self._ensure_production_worker()
             self.production_cancel = Event()
             self.monitoring = True
             self.production_next = 0.0
-            self.export_button.state(["disabled"])
-            for slider in self.layout_sliders.values():
-                slider.state(["disabled"])
-            self.rows_picker.configure(state="disabled")
+            self._sync_edit_controls()
             self.monitor_caption.set("Pause automatic processing")
             self.status.set("Watching hotfolder. Applying saved settings to new and outdated teams; unchanged exports are kept.")
         except (OSError, ValueError) as error:
@@ -892,17 +979,16 @@ class TeamBuilderApp:
     def rebuild_selected(self):
         if not self.session or not self.session.job["teams"]:
             return
-        self.stop_monitor()
+        self._begin_team_edit()
         self._flush_live()
         self.session.team["rebuild_nonce"] = uuid4().hex
-        self.session.team.pop("production", None)
         self.session.team.pop("edited_completed", None)
         self.session.team.pop('archive_only_nonce', None)
         self.session.team.pop('delivery_request', None)
         self.session.touch()
         self._autosave()
         self.request_view()
-        self.status.set("Team queued for a deliberate new version. Start automatic processing to render and deliver it.")
+        self.status.set('Team preview rebuilt. Export selected team replaces its existing JPEG; other teams can continue processing.')
 
     def rebuild_all_exports(self):
         if self.session and self.session.job['teams']:
@@ -936,6 +1022,8 @@ class TeamBuilderApp:
                 self.teams.delete(item)
         for i, team in enumerate(job["teams"]):
             state = "Preview only" if team.get("preview_only") else team.get("production", {}).get("state", "Queued")
+            if team.get('edit_hold'):
+                state = 'Editing'
             if state == 'Completed' and team.get('production', {}).get('preview_pending'):
                 state = 'Settings pending'
             count = sum(not e.get("excluded", False) for e in team["manifest"]["athletes"])
@@ -946,8 +1034,8 @@ class TeamBuilderApp:
                 self.teams.insert("", "end", iid=str(i), text=team["manifest"]["team_name"], values=values)
         if job["teams"]:
             self.teams.selection_set(str(job["selected_team"]))
-        done = sum((bool(t["exports"]) or t.get("production", {}).get("state") == "Completed")
-                   and not t.get('production', {}).get('preview_pending') for t in job["teams"])
+        done = sum((t.get('production', {}).get('state') == 'Completed' if t.get('production') else bool(t['exports']))
+                   and not t.get('production', {}).get('preview_pending') and not t.get('edit_hold') for t in job['teams'])
         held = sum(t.get("production", {}).get("state") in {"Needs attention", "Retry needed", "Retry pending", 'Export blocked', 'Delivery pending'} for t in job["teams"])
         count = sum(not t.get("preview_only") for t in job["teams"])
         self.summary.set(f"{count} teams · {done} complete · {held} need attention")
@@ -1022,41 +1110,78 @@ class TeamBuilderApp:
         if self.production_worker:
             try:
                 while True:
-                    _token, result, error = self.production_worker.results.get_nowait()
+                    token, result, error = self.production_worker.results.get_nowait()
+                    manual = self.active_team_export if isinstance(token, tuple) and token[0] == 'team_export' else None
                     self.production_busy = False
-                    if not self.monitoring:
-                        self.stop_monitor(preserve_edit_resume=True)
+                    if manual:
+                        self.exporting = False
+                        self.active_team_export = None
+                        self.progress.stop()
                     if error:
                         self.last_production_error = error
-                        self.stop_monitor()
-                        self.status.set("Automatic processing paused: " + error)
+                        if manual:
+                            self.status.set('Team export failed; edits are retained: ' + error)
+                        else:
+                            self.stop_monitor()
+                            self.status.set("Automatic processing paused: " + error)
                     elif result and self.session:
-                        updated = merge_processing_result(self.session.job, result, self.production_snapshot or self.session.job)
+                        updated = merge_processing_result(self.session.job, result, manual['snapshot'] if manual else self.production_snapshot or self.session.job,
+                                                          editor_source=manual['source'] if manual else None,
+                                                          editor_token=manual['editor'] if manual else None)
                         done, held = self._accept_job_update(updated)
-                        if self.monitoring:
+                        if manual:
+                            source = manual['source']
+                            team = next((t for t in self.session.job['teams'] if t['manifest']['source_folder'] == source), None)
+                            status = result['statuses'].get(source, {})
+                            path = Path(status.get('published_output', ''))
+                            if team and status.get('state') in {'Completed', 'Delivery pending', 'Delivery queued'} and path.is_file():
+                                self.export_destination = path
+                                team['exports'] = [e for e in team['exports'] if e.get('file') != str(path)]
+                                team['exports'].append({'file': str(path), 'result': {'size': [7800, 2400], 'ppi': 300, 'sha256': status.get('sha256')}})
+                                if team.get('edit_hold') == manual['editor']:
+                                    team.pop('edit_hold', None)
+                                    team.pop('edited_completed', None)
+                                    self.production_control.release(source, manual['editor'])
+                                self.session.touch()
+                                self._autosave()
+                                self._update_queue()
+                                self.status.set('Updated existing team JPEG: ' + str(path) +
+                                                (' · delivery will retry automatically' if status.get('state') != 'Completed' else ''))
+                            else:
+                                self.status.set('Team export needs attention: ' + (status.get('message') or status.get('state', 'No output was published.')))
+                            self.progress.stop()
+                        elif self.monitoring:
                             self.status.set(f"Watching hotfolder · {done} complete · {held} need attention")
-                        pending = any(s.get('state') in {'Queued', 'Restoring export', 'Recovering finished master', 'Delivery queued'} for s in result['statuses'].values())
-                        self.production_next = monotonic() + (0.05 if pending else 10.0)
-                    if self.deferred_exclusions:
-                        pending, self.deferred_exclusions = self.deferred_exclusions, []
-                        for edit in pending:
-                            self._apply_exclusion(*edit)
-                    if self.pending_close:
+                        pending = any(s.get('state') in {'Queued', 'Restoring export', 'Recovering finished master', 'Delivery queued', 'Update queued'} for s in result['statuses'].values())
+                        self.production_next = monotonic() + (0.05 if pending or manual else 10.0)
+                    self._sync_edit_controls()
+                    if self.pending_close and not self.exporting and not self.pending_team_export:
                         self.pending_close = False
                         self.close()
-                        return
+                        if self.closed:
+                            return
             except Empty:
                 pass
             except (OSError, ValueError) as error:
                 self.last_production_error = str(error)
                 self.stop_monitor()
                 self.status.set("Job could not be saved; automatic processing paused: " + str(error))
-        if self.monitoring and not self.production_busy and not self.exporting and monotonic() >= self.production_next:
+        if not self.production_busy and self.pending_team_export is not None:
+            request, self.pending_team_export = self.pending_team_export, None
+            self.active_team_export = request
+            self.production_busy = True
+            self.production_snapshot = deepcopy(request['snapshot'])
+            control = self.production_control
+            self.production_worker.submit(('team_export', request['id']),
+                                          lambda engine, request=request, control=control: engine.export_selected(
+                                              request['snapshot'], request['signature'], control=control, editor=request['editor']))
+        elif self.monitoring and not self.production_busy and not self.exporting and monotonic() >= self.production_next:
             self.production_busy = True
             snapshot = self.session.snapshot()
             self.production_snapshot = deepcopy(snapshot)
             cancel = self.production_cancel
-            self.production_worker.submit(1, lambda engine: engine.tick(snapshot, cancel))
+            control = self.production_control
+            self.production_worker.submit(1, lambda engine: engine.tick(snapshot, cancel, control=control))
         self.root.after(100, self._production_poll)
 
     def _guard(self, callback):
@@ -1239,11 +1364,14 @@ class TeamBuilderApp:
         self.job_generation += 1
         self.inventory_last = float("-inf")
         self.inventory_force = True
-        self.deferred_exclusions = []
         self.stop_monitor()
         self._flush_live()
         self.token += 1
         self.session = ReviewSession(job)
+        self.production_control = ProductionControl()
+        for team in self.session.job['teams']:
+            if team.get('edit_hold'):
+                self.production_control.hold(team['manifest']['source_folder'], team['edit_hold'])
         self.team_status = {}
         self.selected_id = None
         self._clear_view()
@@ -1304,6 +1432,7 @@ class TeamBuilderApp:
             self.athletes.insert("", "end", iid=entry["id"],
                                  values=(entry["file"], "—", "Waiting for analysis"))
         self.request_view()
+        self._sync_edit_controls()
 
     def choose_templates(self):
         self._flush_live()
@@ -1448,14 +1577,9 @@ class TeamBuilderApp:
         try:
             entry = self.session.entry(self.selected_id)
             edit = (self.session.manifest["source_folder"], self.selected_id, not entry.get("excluded", False))
-            resume = self.monitoring or self.resume_after_edit
-            self.stop_monitor(preserve_edit_resume=True)
-            self.resume_after_edit = resume
-            if self.production_busy:
-                self.deferred_exclusions.append(edit)
-                self.status.set("Pausing the current team to apply the exclusion safely…")
-            else:
-                self._apply_exclusion(*edit)
+            if self.monitoring or self.production_busy:
+                self._begin_team_edit()
+            self._apply_exclusion(*edit)
         except (KeyError, ValueError, StopIteration) as error:
             self.status.set("Could not update this athlete: " + str(error))
 
@@ -1473,7 +1597,6 @@ class TeamBuilderApp:
                 self.session.team["edited_completed"] = True
             self.session.exclude(identity)
         self.selected_id = identity
-        self.session.team.pop("production", None)
         self._autosave()
         self._update_queue()
         self.request_view()
@@ -1489,6 +1612,9 @@ class TeamBuilderApp:
     def request_view(self, refresh=False):
         if not self.session or not self.session.job["teams"] or self.exporting:
             return
+        if self._team_editing():
+            self._autosave()
+        self.view_pending = True
         self.token += 1
         token = self.token
         job, selected = self.session.snapshot(), self.selected_id
@@ -1507,6 +1633,7 @@ class TeamBuilderApp:
         if self.view:
             self.view.close()
         self.view = None
+        self.view_pending = False
         self.export_button.state(["disabled"])
         self._draw_panorama()
         self._draw_portrait()
@@ -1537,25 +1664,9 @@ class TeamBuilderApp:
                     if hasattr(value, "close"):
                         value.close()
                     continue
+                self.view_pending = False
                 self.progress.stop()
-                if token[1] == "export":
-                    self.exporting = False
-                    self.analyze_button.state(["!disabled"])
-                    if error:
-                        self.status.set("Export failed: " + error)
-                        self.export_button.state(["disabled"])
-                    else:
-                        self.session.team["exports"].append(
-                            {"file": str(self.export_destination), "result": value}
-                        )
-                        self.session.touch()
-                        self.status.set("Exported " + str(self.export_destination))
-                        self.export_button.state(["!disabled"])
-                        self._fill_lists()
-                    if self.pending_close:
-                        self.pending_close = False
-                        self.close()
-                elif error:
+                if error:
                     self.status.set(error)
                     self._clear_view()
                 else:
@@ -1580,18 +1691,7 @@ class TeamBuilderApp:
                     self._fill_lists()
                     self._draw_panorama()
                     self._draw_portrait()
-                    if (
-                        value.analysis.layout
-                        and self.live_timer is None
-                        and not self.monitoring
-                        and not self.production_busy
-                        and value.templates_ready
-                        and not any(
-                            "outside athlete placement area" in i
-                            for i in value.analysis.layout.issues
-                        )
-                    ):
-                        self.export_button.state(["!disabled"])
+                    self._sync_edit_controls()
                     issues = value.analysis.report["issues"]
                     if issues or not value.templates_ready:
                         self.status.set("Needs attention — see the team message above.")
@@ -1602,9 +1702,13 @@ class TeamBuilderApp:
                             self.status.set("Completed automatically · team preview ready")
                     else:
                         self.status.set("Team preview ready · start automatic processing to render and deliver")
-                    if self.resume_after_edit and not self.production_busy and not self.pending_close:
-                        self.resume_after_edit = False
-                        self.toggle_monitor()
+                    if self._team_editing():
+                        self.status.set('Editing selected team only · other teams continue · Export replaces the existing JPEG')
+                    if self.export_after_view:
+                        source = self.export_after_view
+                        self.export_after_view = False
+                        if source == self.session.manifest['source_folder']:
+                            self.export()
 
         except Empty:
             pass
@@ -1874,7 +1978,7 @@ class TeamBuilderApp:
                 self.drag_start = point
             else:
                 kind = "floor_y" if self.mode.get() == "Feet" else "height_top"
-                self._guard(
+                self._team_guard(
                     lambda: self.session.anchor(self.selected_id, kind, point[1])
                 )()
                 self.request_view()
@@ -1907,18 +2011,20 @@ class TeamBuilderApp:
         ):
             a, b = self.drag_start, end
             box = [min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])]
-            self._guard(lambda: self._correct_head(self.selected_id, box))()
+            self._team_guard(lambda: self._correct_head(self.selected_id, box))()
             self.request_view()
         self.drag_start = None
 
     def _group_press(self, event):
         self.drag_start = None
-        if self.exporting or self.production_busy or self.monitoring or not self.panorama_map:
+        if self.exporting or not self.panorama_map:
             return
         x, y, scale = self.panorama_map
         px, py = (event.x - x) / scale, (event.y - y) / scale
         for p in reversed(self.view.analysis.layout.placements):
             if p.head.left <= px <= p.head.right and p.head.top <= py <= p.head.bottom:
+                if self.monitoring or self.production_busy:
+                    self._begin_team_edit()
                 self.selected_id = p.athlete_id
                 self.athletes.selection_set(p.athlete_id)
                 self.drag_start = (event.x, event.y)
@@ -1926,7 +2032,7 @@ class TeamBuilderApp:
                 break
 
     def _group_release(self, event):
-        if self.drag_start and self.panorama_map and not self.exporting and not self.monitoring and not self.production_busy:
+        if self.drag_start and self.panorama_map and self._team_editable():
             scale = self.panorama_map[2]
             previous = (
                 self.session.manifest.get("corrections", {})
@@ -1947,11 +2053,11 @@ class TeamBuilderApp:
 
     def export(self):
         if self._flush_live():
+            self.export_after_view = self.session.manifest['source_folder']
             return
         if (
             self.exporting
-            or self.production_busy
-            or self.monitoring
+            or self.view_pending
             or not self.view
             or not self.view.analysis.layout
             or not self.view.templates_ready
@@ -1965,28 +2071,18 @@ class TeamBuilderApp:
             return
         if not self.session:
             return
-        name = (
-            re.sub(r"[^\w .-]+", "_", self.session.manifest["team_name"]).strip(" .")
-            or "Team"
-        )
-        folder = Path(self.session.job["output"]) / name
-        number = 1
-        while (folder / f"{name}_team_{number:04}.jpg").exists():
-            number += 1
-        self.export_destination = folder / f"{name}_team_{number:04}.jpg"
+        self._begin_team_edit()
+        self._ensure_production_worker()
         snapshot = self.session.snapshot()
         signature = self.view.review_signature
         self.token += 1
         self.exporting = True
-        self.export_button.state(["disabled"])
-        self.analyze_button.state(["disabled"])
+        self.pending_team_export = {'id': uuid4().hex, 'snapshot': snapshot, 'signature': signature,
+                                    'source': self.session.manifest['source_folder'],
+                                    'editor': self.session.team['edit_hold']}
+        self._sync_edit_controls()
         self.progress.start(12)
-        self.status.set("Rendering and verifying the full 26 × 8-inch JPEG…")
-        destination = self.export_destination
-        self.worker.submit(
-            (self.token, "export"),
-            lambda engine: engine.export(snapshot, signature, destination),
-        )
+        self.status.set('Queued corrected team export. Its existing JPEG will be replaced after the current team finishes.')
 
     def close(self):
         if self.exporting or self.production_busy:

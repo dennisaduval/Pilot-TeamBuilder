@@ -52,6 +52,7 @@ class MasterRecoveryTests(unittest.TestCase):
             copied.unlink()  # A printer has already consumed this copy.
         self.engine.db.execute('DELETE FROM teams')
         self.engine.db.execute('DELETE FROM identities')
+        self.engine.db.execute('DELETE FROM outputs')  # This registry did not exist in the legacy release.
         self.engine.db.execute('DELETE FROM routes')
         self.engine._state(legacy_key, 'completed', legacy, {'sha256': original_hash})
         self.engine.db.execute('INSERT INTO routes VALUES (?,?,?)', (legacy_key, str(self.root / 'Print' / legacy.name), 'done'))
@@ -164,13 +165,15 @@ class MasterRecoveryTests(unittest.TestCase):
         self.assertEqual(again['statuses'][str(self.folder)]['state'], 'Completed')
         self.assertEqual(len(list((self.root / 'Print').glob('*.jpg'))), 1)
 
-    def test_a_real_new_athlete_builds_a_new_version(self):
+    def test_a_real_new_athlete_replaces_the_same_team_file(self):
         result = self.run_team()
+        original = result['statuses'][str(self.folder)]['published_output']
         write_sources(self.folder, athletes(4))
         updated = self.engine.tick(result['job'], now=1)
         self.assertEqual(updated['statuses'][str(self.folder)]['state'], 'Completed')
         self.assertEqual(len(updated['job']['teams'][0]['manifest']['athletes']), 4)
-        self.assertEqual(len(list((self.root / 'Print').glob('*.jpg'))), 2)
+        self.assertEqual(updated['statuses'][str(self.folder)]['published_output'], original)
+        self.assertEqual(len(list((self.root / 'Print').glob('*.jpg'))), 1)
 
     def test_source_deleted_during_hash_check_waits_and_recovers(self):
         with patch.object(self.engine, '_source_hash', side_effect=FileNotFoundError('Removed during check')):
@@ -217,4 +220,5 @@ class MasterRecoveryTests(unittest.TestCase):
         session.team['rebuild_nonce'] = 1
         rebuilt = self.engine.tick(session.job, now=2)
         self.assertEqual(rebuilt['statuses'][str(self.folder)]['state'], 'Completed')
-        self.assertEqual(len(list((self.root / 'Print').glob('*.jpg'))), 2)
+        self.assertEqual(len(list((self.root / 'Print').glob('*.jpg'))), 1)
+        self.assertEqual(rebuilt['statuses'][str(self.folder)]['published_output'], finished['statuses'][str(self.folder)]['published_output'])

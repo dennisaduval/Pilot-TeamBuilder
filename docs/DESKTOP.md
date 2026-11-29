@@ -1,4 +1,4 @@
-# TeamBuilder 0.14 — automatic team production
+# TeamBuilder 0.15 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -32,7 +32,7 @@ Opening jobs, choosing folders and saving setup never start watching automatical
 A preview inside Incoming becomes a normal team when you explicitly start; a
 preview outside Incoming is excluded from all automatic output/routing.
 
-Changing controls keeps production paused. **Settings pending** means that the
+Changing job defaults during setup keeps production paused. **Settings pending** means that the
 preview is newer than the finished JPEG. Press **Start / apply settings** to apply
 the saved defaults across the job, without selecting Rebuild for every team.
 Completed filenames stay stable, with previous masters retained locally. Unknown
@@ -46,6 +46,42 @@ batch delivery/rebuild operations, reports and Demo. **Rebuild selected team** a
 **Open finished JPEG** are visible above the preview. **Use selected team as job
 reference** is in Layout beside the row controls. There is no manifest-import action
 in the production screen. JSON is internal saved state; team lists come from folders.
+
+## Correct a team while automatic processing runs
+
+Select the team, then press **Edit team** above its preview. That team shows
+**Editing** in the queue; other teams continue rendering and delivering. Layout
+controls now say **Editing this team** and save overrides for this team only.
+Head corrections, exclusions, ranks, rows and individual moves remain non-destructive.
+Correction gestures also enter editing automatically while the watcher is running.
+
+Press **Export selected team** to commit the reviewed preview. It waits for the
+current production render, then replaces this team's existing Completed JPEG at
+the same filename. Configured Upload and Samples receive the corrected version at
+that filename too. Repeating Export with unchanged pixels does not resend a consumed
+sample. A delivery failure leaves the verified Completed JPEG and a retry message.
+Alternatively, **Finish editing** returns the saved draft to automatic processing;
+when paused, Export or Start is still required. Holds survive saving/reopening jobs.
+
+**Rebuild selected team** prepares a fresh draft and holds that team, without
+pausing automatic processing of other teams. It reuses cached measurements. Export
+or Finish editing applies it. **Job options → Use job layout for selected team**
+removes its slider overrides; athlete corrections remain. Changing selected teams
+does not release an unfinished draft. Per-team overrides remain after export until
+explicitly removed. Setup controls without an editing hold still change job defaults.
+
+If the selected team is already rendering, its private render can finish, but a
+hold prevents its remaining public deliveries from publishing stale pixels. A
+public copy already delivered before Edit was pressed cannot be recalled; the
+corrected version replaces it on commit. Final renames are serialized with editing.
+An active manual export briefly locks editing until that export finishes.
+
+Each team now keeps a stable output identity across rebuilds and source changes.
+Previous private masters remain for recovery, while public JPEGs are replaced
+atomically. Old duplicates created by previous versions are not automatically
+removed. Untracked or externally changed destination files still require attention.
+The separate **Rebuild all exports (no printing)** comparison action intentionally
+creates a new batch folder and retains its old copies.
 
 ## Templates and filename colors
 
@@ -167,9 +203,9 @@ crop. Center guides never appear in finished JPEGs.
 
 Changes affect previews until **Start / apply settings** applies them. Outdated
 completed images then receive current layouts and one delivery per changed JPEG.
-Unchanged versions are not resent. **Rebuild selected team** above the preview deliberately creates a new
-version and may deliver/print again after monitoring starts. This is intentional,
-not an automatic retry of completed output.
+Unchanged versions are not resent. **Rebuild selected team** prepares an individual
+draft; Export or Finish editing replaces its tracked JPEG. Changed pixels can
+produce one new sample delivery. Rebuilding unchanged pixels does not print again.
 
 For an export-only comparison batch, use **Job options → Rebuild all exports
 (no printing)**. This keeps old JPEGs, selects a new Rebuilt batch folder and queues

@@ -7,6 +7,7 @@ import re
 import sqlite3
 import tempfile
 from collections import OrderedDict
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -19,6 +20,7 @@ from .discovery import team_folders
 from .inventory_watch import merge_inventory, snapshot
 from .master_store import install_copy, install_tracked_copy, verify_jpeg
 from .publication import publish_exclusive
+from .production_control import TeamHeld
 from .render_contract import request_stamp
 from .review import fingerprint, upgrade_job, validate_job
 
@@ -108,11 +110,22 @@ class ProductionEngine:
         self.db.execute("CREATE TABLE IF NOT EXISTS routes (key TEXT, destination TEXT, state TEXT, PRIMARY KEY(key,destination))")
         self.db.execute("CREATE TABLE IF NOT EXISTS identities (content_key TEXT PRIMARY KEY, ledger_key TEXT NOT NULL)")
         self.db.execute('CREATE TABLE IF NOT EXISTS delivery_locks (key TEXT PRIMARY KEY, owner TEXT, pid INTEGER)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS outputs (scope TEXT PRIMARY KEY, key TEXT, name TEXT)')
         self.db.commit()
         self.owner = uuid4().hex
         self.scanner = StableFolders()
         self.hashes = OrderedDict()
         self.retries = {}
+        self.control = None
+        self.active_source = None
+        self.active_epoch = 0
+        self.editor = None
+        self.expected_signature = None
+
+    def _publication(self):
+        if self.control is None or self.active_source is None:
+            return nullcontext()
+        return self.control.publication(self.active_source, self.active_epoch, self.editor)
 
     def close(self):
         self.db.execute("UPDATE teams SET state='interrupted' WHERE owner=? AND state='processing'", (self.owner,))
@@ -201,17 +214,18 @@ class ProductionEngine:
                 os.fsync(writer.fileno())
             if file_hash(temporary) != digest:
                 raise OSError("Destination copy verification failed.")
-            self.db.execute("INSERT OR REPLACE INTO routes VALUES (?,?,?)", (key, str(target), "sending"))
-            self.db.commit()
-            if target.exists() and allowed:
-                if file_hash(target) not in allowed:
-                    raise ValueError('The destination changed during export; it was not overwritten.')
-                os.replace(temporary, target)
-            else:
-                publish_exclusive(temporary, target)
-            published = True
-            self.db.execute("UPDATE routes SET state='done' WHERE key=? AND destination=?", (key, str(target)))
-            self.db.commit()
+            with self._publication():
+                self.db.execute("INSERT OR REPLACE INTO routes VALUES (?,?,?)", (key, str(target), "sending"))
+                self.db.commit()
+                if target.exists() and allowed:
+                    if file_hash(target) not in allowed:
+                        raise ValueError('The destination changed during export; it was not overwritten.')
+                    os.replace(temporary, target)
+                else:
+                    publish_exclusive(temporary, target)
+                published = True
+                self.db.execute("UPDATE routes SET state='done' WHERE key=? AND destination=?", (key, str(target)))
+                self.db.commit()
         except Exception:
             if not published:
                 self.db.execute("DELETE FROM routes WHERE key=? AND destination=?", (key, str(target)))
@@ -263,7 +277,7 @@ class ProductionEngine:
                        if r.get('published_output') == str(published)]
             if published.exists() and not allowed:
                 raise ValueError('The completed JPEG was changed by another program. Choose a different Completed folder; it was not overwritten.')
-            install_tracked_copy(master, published, receipt['sha256'], allowed)
+            install_tracked_copy(master, published, receipt['sha256'], allowed, self._publication)
             self._log('export_restored', key=key, output=str(published), printing_resent=False)
         receipt['published_output'] = str(published)
 
@@ -281,6 +295,7 @@ class ProductionEngine:
         return fingerprint({
             "version": __version__, "files": files, "manifest": team["manifest"],
             "rows": team.get("requested_rows"), "review_hashes": team.get("review_hashes"),
+            'settings_override': team.get('settings_override'),
             "settings": job.get("job_settings"), "scale": job.get("base_scale"),
             'large_team_style': job.get('large_team_style'),
             'composition_reference': job.get('composition_reference'),
@@ -293,22 +308,37 @@ class ProductionEngine:
         image_versions = [p for p in version if p[0] in included]
         version_key = fingerprint((image_versions, team.get("rebuild_nonce", 0)))
         saved = team.get("content_identity", {})
-        if saved.get("version") == version_key:
+        root = str(Path(job['incoming']).resolve())
+        try:
+            relative = folder.resolve().relative_to(Path(root)).as_posix()
+        except ValueError:
+            relative = '@preview/' + folder.resolve().as_posix()
+        scope = fingerprint((root, relative, job['output_set']))
+        if saved.get("version") == version_key and saved.get('content') and team.get('output_identity', {}).get('scope') == scope:
             return saved["key"], False
         hashes = [(p[0], self._source_hash(folder / p[0])) for p in image_versions]
-        relative = folder.resolve().relative_to(Path(job["incoming"]).resolve()).as_posix()
-        content = fingerprint((str(Path(job["incoming"]).resolve()), relative,
+        content = fingerprint((root, relative,
                                sorted(h for _, h in hashes), team.get("rebuild_nonce", 0)))
         found = self.db.execute("SELECT ledger_key FROM identities WHERE content_key=?", (content,)).fetchone()
-        key = found[0] if found else content
-        if not found:
-            # Adopt 0.8 receipts by their original identity; never reprint on upgrade.
-            legacy = fingerprint((str(Path(job["incoming"]).resolve()), folder.name, hashes, team.get("rebuild_nonce", 0)))
-            if self.db.execute("SELECT 1 FROM teams WHERE key=?", (legacy,)).fetchone():
-                key = legacy
-            self.db.execute("INSERT OR IGNORE INTO identities VALUES (?,?)", (content, key))
-            self.db.commit()
-        team["content_identity"] = {"version": version_key, "key": key}
+        legacy = fingerprint((root, folder.name, hashes, team.get('rebuild_nonce', 0)))
+        legacy_found = self.db.execute('SELECT 1 FROM teams WHERE key=?', (legacy,)).fetchone()
+        candidate = found[0] if found else legacy if legacy_found else content
+        known = saved.get('key') or team.get('production', {}).get('key')
+        # Preserve the team's existing published filename on the first upgrade,
+        # including a prior deliberate rebuild or a relocated Completed folder.
+        if known and self.db.execute('SELECT 1 FROM teams WHERE key=?', (known,)).fetchone():
+            candidate = known
+        row = self.db.execute('SELECT receipt FROM teams WHERE key=?', (candidate,)).fetchone()
+        receipt = json.loads(row[0]) if row and row[0] else {}
+        safe_name = re.sub(r'[^\w .-]+', '_', folder.name).strip(' .') or 'Team'
+        name = Path(receipt['published_output']).name if receipt.get('published_output') else f'{safe_name}_team_{candidate[:16]}.jpg'
+        self.db.execute('INSERT OR IGNORE INTO outputs VALUES (?,?,?)', (scope, candidate, name))
+        key, name = self.db.execute('SELECT key,name FROM outputs WHERE scope=?', (scope,)).fetchone()
+        self.db.execute('INSERT OR REPLACE INTO identities VALUES (?,?)', (content, key))
+        self.db.commit()
+        team['output_identity'] = {'scope': scope, 'key': key, 'name': name}
+        team["content_identity"] = {"version": version_key, "key": key, 'content': content,
+                                    'legacy_changed': not (found and found[0] == key or legacy_found and legacy == key)}
         return key, True
 
     def _render_master(self, job, team, folder, version, output, cancel):
@@ -316,6 +346,8 @@ class ProductionEngine:
         current["selected_team"] = job["teams"].index(team)
         view = self.engine.view(current, None, preview=False)
         try:
+            if self.expected_signature and view.review_signature != self.expected_signature:
+                raise ValueError('Sources or placement changed after the preview. Refresh the preview before exporting.')
             if view.composition_reference and job.get('composition_reference') != view.composition_reference:
                 job['composition_reference'] = deepcopy(view.composition_reference)
                 current['composition_reference'] = deepcopy(view.composition_reference)
@@ -334,7 +366,7 @@ class ProductionEngine:
                 current["capture_canvas"] = job.get("capture_canvas")
                 view.close()
                 view = self.engine.view(current, None, preview=False)
-            if view.analysis.report["issues"]:
+            if view.analysis.report["issues"] and not self.expected_signature:
                 raise ValueError("; ".join(view.analysis.report["issues"][:4]))
             def guard_publication():
                 if snapshot(folder) != version or (cancel and cancel.is_set()):
@@ -347,13 +379,19 @@ class ProductionEngine:
                 try:
                     rendered = self.engine.export(current, view.review_signature, recovery, before_publish=guard_publication, prepared_view=view)
                     if file_hash(recovery) != file_hash(output):
-                        raise ValueError("Interrupted output differs from the recovered render. Use Rebuild selected team for the changed layout.")
+                        # Preserve the interrupted private version, while allowing
+                        # a corrected render to replace the public team JPEG.
+                        retained = self.root / 'Masters' / 'Revisions' / uuid4().hex[:24] / output.name
+                        install_copy(recovery, retained, file_hash(recovery))
+                        output = retained
                 finally:
                     recovery.unlink(missing_ok=True)
             else:
                 rendered = self.engine.export(current, view.review_signature, output, before_publish=guard_publication, prepared_view=view)
             guard_publication()
             return {"sha256": file_hash(output), "master": str(output),
+                    'input_content': team.get('content_identity', {}).get('content'),
+                    'source_folder': str(folder), 'output_set': job['output_set'],
                     'render_request': view.render_request,
                     'render_plan': asdict(view.analysis.layout),
                     'composition_reference': job.get('composition_reference'),
@@ -401,7 +439,8 @@ class ProductionEngine:
     def _update_render(self, key, receipt, job, team, folder, version, name, cancel):
         """Keep old masters; journal a new render before replacing tracked copies."""
         stamp = request_stamp(job, team, self.engine.detector)
-        target = self.root / 'Masters' / 'Revisions' / key[:24] / stamp[:24] / name
+        revision = fingerprint((stamp, team['content_identity']['content']))
+        target = self.root / 'Masters' / 'Revisions' / key[:24] / revision[:24] / name
         fresh = self._render_master(job, team, folder, version, target, cancel)
         history = list(receipt.get('revisions', []))
         old = {k: receipt[k] for k in ('sha256', 'master', 'published_output') if k in receipt}
@@ -411,6 +450,7 @@ class ProductionEngine:
         changed = fresh['sha256'] != receipt['sha256']
         fresh.update(revisions=history, delivery_key=fingerprint((key, fresh['render_request'], len(history))) if changed else old['delivery_key'],
                      archive_only=receipt.get('archive_only', False), delivery_request=receipt.get('delivery_request'))
+        target = Path(fresh['master'])
         self._state(key, 'updating', target, fresh)
         self.retries.pop(key, None)
         self._log('layout_updated', team=folder.name, key=key, pixels_changed=changed,
@@ -427,7 +467,12 @@ class ProductionEngine:
             if job.get(field) is None and receipt.get(field) is not None:
                 job[field] = deepcopy(receipt[field])
         try:
-            if job.get('apply_current_settings') and receipt.get('render_request') != request_stamp(job, team, self.engine.detector):
+            content = team['content_identity']['content']
+            if receipt.get('input_content') is None and (key == content or not team['content_identity'].get('legacy_changed')):
+                receipt['input_content'] = content
+                self._state(key, previous[0], Path(receipt.get('master', str(master))), receipt)
+            needs_render = receipt.get('input_content') != content or (self.expected_signature and receipt.get('signature') != self.expected_signature)
+            if needs_render or (job.get('apply_current_settings') or team.get('apply_team_settings')) and receipt.get('render_request') != request_stamp(job, team, self.engine.detector):
                 if worked:
                     return worked, {'state': 'Update queued', 'key': key, 'message': 'Current preview settings are queued for export.'}
                 worked = active_here = True
@@ -448,12 +493,15 @@ class ProductionEngine:
             self._ensure_archive(key, protected, published, receipt)
             if not ready or old_public != str(published) or previous[0] == 'updating':
                 self._state(key, 'completed', protected, receipt)
+        except TeamHeld as error:
+            return worked, {'state': 'Editing', 'message': str(error), 'key': key}
         except SourceNotSettled as error:
             return worked, {'state': 'Waiting for copying to finish', 'message': str(error), 'key': key}
         except (OSError, ValueError, RuntimeError) as error:
             self._log('export_blocked', team=folder.name, message=str(error))
             return worked, {'state': 'Export blocked', 'key': key, 'message': str(error), 'master': receipt.get('master')}
         status = {'state': 'Completed', 'master': str(protected), 'output': str(protected),
+                  'sha256': receipt['sha256'],
                   'published_output': str(published), 'key': key, 'message': '',
                   'render_request': receipt.get('render_request'), 'render_signature': receipt.get('signature'),
                   'layout_summary': receipt.get('layout_summary', {})}
@@ -475,6 +523,8 @@ class ProductionEngine:
                 self._state(key, 'completed', protected, receipt)
                 self.retries.pop(key, None)
                 self._log('completed_delivered', team=folder.name, destinations=pending, rendered_again=active_here)
+            except TeamHeld as error:
+                return worked, dict(status, state='Editing', message=str(error))
             except (OSError, ValueError) as error:
                 self._state(key, 'completed', protected, receipt, str(error))
                 self.retries[key] = monotonic() + 30
@@ -488,19 +538,39 @@ class ProductionEngine:
         if receipt.get('recovered_from_current_settings') and receipt.get('delivered_sha256') != receipt['sha256']:
             status['notice'] = 'Recovered local image uses current settings. Previous deliveries were not resent. ' + status['notice']
         team.pop('edited_completed', None)
+        team.pop('apply_team_settings', None)
         return worked, status
 
-    def tick(self, original, cancel=None, now=None):
+    def export_selected(self, original, expected_signature, *, control=None, editor=None):
+        job = deepcopy(original)
+        team = job['teams'][job['selected_team']]
+        team.pop('archive_only_nonce', None)
+        team.pop('edited_completed', None)
+        team['delivery_request'] = {'token': uuid4().hex, 'rebuild_nonce': team.get('rebuild_nonce', 0)}
+        job['apply_current_settings'] = True
+        return self.tick(job, control=control, only_source=team['manifest']['source_folder'],
+                         expected_signature=expected_signature, editor=editor or team.get('edit_hold'))
+
+    def tick(self, original, cancel=None, now=None, *, control=None, only_source=None, expected_signature=None, editor=None):
         """One render/recovery per tick. Discovery and previews have their own worker."""
         job = upgrade_job(original)
+        self.control, self.editor, self.expected_signature = control, editor, expected_signature
+        self.active_source = None
         if not Path(job["incoming"]).is_dir():
             return {"job": job, "statuses": {t["manifest"]["source_folder"]: {"state": "Retry needed", "message": "Incoming hotfolder is unavailable; waiting for reconnection."} for t in job["teams"]}}
-        if Path(job["incoming"]).is_dir():
+        if not only_source and Path(job["incoming"]).is_dir():
             job["teams"] = [t for t in job["teams"] if t.get("preview_only") or Path(t["manifest"]["source_folder"]).is_dir()]
             job["selected_team"] = min(job["selected_team"], max(0, len(job["teams"]) - 1))
         validate_job(job, Path.cwd(), for_production=True)
         statuses, candidates = {}, []
-        for folder, version, stable, message in self.scanner.scan(Path(job["incoming"]), job.get("settle_seconds", 20), job.get("require_ready", False), now):
+        if only_source:
+            folder = Path(only_source).resolve()
+            team = merge_inventory(job, folder)
+            candidates.append((folder, snapshot(folder), team))
+            scanned = []
+        else:
+            scanned = self.scanner.scan(Path(job["incoming"]), job.get("settle_seconds", 20), job.get("require_ready", False), now)
+        for folder, version, stable, message in scanned:
             statuses[str(folder.resolve())] = {"state": message}
             if stable:
                 team = merge_inventory(job, folder)
@@ -508,8 +578,9 @@ class ProductionEngine:
                 candidates.append((folder, version, team))
         candidates.sort(key=lambda item: (-len(item[2]["manifest"]["athletes"]), item[0].name))
         sources = {folder.resolve() for folder, *_ in candidates}
-        job["teams"] = [t for t in job["teams"] if t.get("preview_only") or not any(
-            source != Path(t["manifest"]["source_folder"]).resolve() and source.is_relative_to(Path(t["manifest"]["source_folder"]).resolve()) for source in sources)]
+        if not only_source:
+            job["teams"] = [t for t in job["teams"] if t.get("preview_only") or not any(
+                source != Path(t["manifest"]["source_folder"]).resolve() and source.is_relative_to(Path(t["manifest"]["source_folder"]).resolve()) for source in sources)]
         if job["teams"]:
             job["selected_team"] = min(job["selected_team"], len(job["teams"]) - 1)
         worked, hashed = False, False
@@ -517,14 +588,20 @@ class ProductionEngine:
             source = str(folder.resolve())
             if cancel and cancel.is_set():
                 break
-            if team.get("edited_completed") and not job.get('apply_current_settings'):
-                statuses[source] = {"state": "Ready to rebuild", "message": "The completed layout was edited. Use Job → Rebuild selected team to export a new version."}
+            epoch, live_hold = control.state(source) if control else (0, None)
+            if (team.get('edit_hold') and team['edit_hold'] != editor) or (live_hold and live_hold != editor):
+                statuses[source] = {'state': 'Editing', 'message': 'Held for editing; other teams continue.'}
+                continue
+            self.active_source, self.active_epoch = source, epoch
+            if team.get("edited_completed") and not (job.get('apply_current_settings') or team.get('apply_team_settings')):
+                statuses[source] = {"state": "Ready to rebuild", "message": "The completed layout was edited. Rebuild or export the selected team to replace its JPEG."}
                 continue
             # A startup may contain thousands of PNGs. Do not hash every future
             # team's bytes before returning the first visible queue update.
             active = {e["file"] for e in team["manifest"]["athletes"] if not e.get("excluded", False)}
             identity_version = fingerprint(([p for p in version if p[0] in active], team.get("rebuild_nonce", 0)))
-            if (worked or hashed) and team.get("content_identity", {}).get("version") != identity_version:
+            identity = team.get('content_identity', {})
+            if (worked or hashed) and (identity.get("version") != identity_version or not identity.get('content')):
                 continue
             try:
                 key, newly_hashed = self._identity(job, folder, version, team)
@@ -533,14 +610,13 @@ class ProductionEngine:
                 statuses[source] = {"state": "Waiting for copying to finish", "message": "A source changed during the check; inventory will refresh automatically."}
                 continue
             hashed |= newly_hashed
-            safe_name = re.sub(r"[^\w .-]+", "_", folder.name).strip(" .") or "Team"
-            name = f"{safe_name}_team_{key[:16]}.jpg"
+            name = team['output_identity']['name']
             master = self.root / "Masters" / name
             published = Path(job["output"]) / name
             previous = self.db.execute("SELECT state,output,receipt,message FROM teams WHERE key=?", (key,)).fetchone()
             if previous and previous[0] == "review":
                 reviewed = json.loads(previous[2]) if previous[2] else {}
-                if reviewed.get("configuration") != self._configuration(job, team):
+                if expected_signature or reviewed.get("configuration") != self._configuration(job, team):
                     self._state(key, "interrupted", master, message="Sources or corrections changed; retrying.")
                     previous = None
             if previous and previous[0] == "review":
@@ -585,6 +661,7 @@ class ProductionEngine:
                         install_copy(existing, master, receipt["sha256"])
                 else:
                     receipt = self._render_master(job, team, folder, version, master, cancel)
+                    master = Path(receipt['master'])
                 receipt.update(master=str(master), published_output=str(published))
                 self._state(key, "routing", master, receipt)
                 self._ensure_archive(key, master, published, receipt)
@@ -598,7 +675,9 @@ class ProductionEngine:
                     else:
                         self._deliver(key, master, destination, receipt["sha256"])
                 self._state(key, "completed", master, receipt)
+                team.pop('apply_team_settings', None)
                 statuses[source] = {"state": "Completed", "output": str(master), "published_output": receipt["published_output"], "master": str(master), "key": key, "message": "",
+                                    'sha256': receipt['sha256'],
                                     'layout_summary': receipt.get('layout_summary', {}),
                                     'render_request': receipt.get('render_request'),
                                     'render_signature': receipt.get('signature'),
@@ -606,6 +685,8 @@ class ProductionEngine:
                 self._log("completed", team=folder.name, output=str(master), published_output=str(published),
                           layout_summary=receipt.get('layout_summary'), archive_only=archive_only,
                           measurement_timings=receipt.get("measurement_timings"), render_timings=receipt.get("render_timings"), source_cache_hits=receipt.get("source_cache_hits", 0))
+            except TeamHeld as error:
+                statuses[source] = {'state': 'Editing', 'message': str(error), 'key': key}
             except SourceNotSettled as error:
                 self._state(key, "interrupted", master, message=str(error))
                 statuses[source] = {"state": "Waiting for copying to finish", "message": str(error), "key": key}
@@ -632,4 +713,7 @@ class ProductionEngine:
                 source = str(Path(team["manifest"]["source_folder"]).resolve())
                 if statuses.get(source, {}).get("state") == "Queued" and team.get("production"):
                     statuses[source] = deepcopy(team["production"])
-        return {"job": job, "statuses": statuses}
+        result = {"job": job, "statuses": statuses}
+        if only_source:
+            result['only_source'] = str(Path(only_source).resolve())
+        return result

@@ -1,6 +1,7 @@
 """Atomic no-overwrite publication on local, removable and network volumes."""
 
 import ctypes
+from contextlib import contextmanager, nullcontext
 import errno
 import os
 import sys
@@ -39,3 +40,11 @@ def publish_exclusive(staged, destination):
     if rename(*args):
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code), str(destination))
+
+
+@contextmanager
+def publication_scope(before_publish=None):
+    """Existing callbacks can additionally return a publication context."""
+    scope = before_publish() if before_publish is not None else None
+    with scope if hasattr(scope, '__enter__') else nullcontext():
+        yield

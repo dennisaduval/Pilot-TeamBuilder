@@ -150,21 +150,22 @@ class DesktopEngine:
         try:
             reference = job.get('composition_reference') if manifest.settings.transparency_mode else None
             validate_reference(reference)
-            if manifest.settings.transparency_mode and reference is None:
-                reference_team = next((t for t in job['teams'] if t['manifest']['source_folder'] == job.get('preview_team_source')
-                                       and Path(t['manifest']['source_folder']).is_dir()), team)
-                ref_data = dict(reference_team['manifest'])
-                ref_data['settings'] = dict(job.get('job_settings') or data.get('settings', {}))
-                ref_manifest = manifest_from_data(ref_data, Path.cwd())
-                measured = analyze_team(ref_manifest, table, self.detector, self.disk, refresh, self.measurements,
-                                        retained_capture=job.get('retained_capture', True),
-                                        capture_canvas=job.get('capture_canvas'))
-                reference = reference_from_report(measured.report, ref_manifest.source_folder)
+            if manifest.settings.transparency_mode and (reference is None or
+                    manifest.settings.hybrid_placement and reference.get('spacing_version') != 1):
+                reference_source = reference.get('source') if reference else job.get('preview_team_source')
+                reference_team = next((t for t in job['teams'] if t['manifest']['source_folder'] == reference_source
+                                       and Path(t['manifest']['source_folder']).is_dir()), None)
+                # A missing old preview must not substitute another team's head
+                # measurements into the saved job reference.
+                if reference_team is None and reference:
+                    reference = dict(reference, spacing_version=1)
+                    reference_team = None
+                else:
+                    reference_team = reference_team or team
+                if reference_team is not None:
+                    reference = self._measure_reference(job, reference_team, reference, table, data, refresh)
                 if reference is None and reference_team is not team:
-                    measured = analyze_team(manifest, table, self.detector, self.disk, refresh, self.measurements,
-                                            retained_capture=job.get('retained_capture', True),
-                                            capture_canvas=job.get('capture_canvas'))
-                    reference = reference_from_report(measured.report, manifest.source_folder)
+                    reference = self._measure_reference(job, team, None, table, data, refresh)
             reference_seconds = perf_counter() - reference_started
             result = analyze_team(
                 manifest, table, self.detector, self.disk, refresh, self.measurements,
@@ -286,6 +287,20 @@ class DesktopEngine:
                                capture_canvas=job.get('capture_canvas') or result.report.get('capture_canvas')),
                           team, self.detector) if template_ready and result.layout else '',
         )
+
+    def _measure_reference(self, job, team, previous, table, data, refresh):
+        ref_data = dict(team['manifest'])
+        ref_data['settings'] = dict(job.get('job_settings') or data.get('settings', {}))
+        manifest = manifest_from_data(ref_data, Path.cwd())
+        measured = analyze_team(manifest, table, self.detector, self.disk, refresh, self.measurements,
+                                retained_capture=job.get('retained_capture', True),
+                                capture_canvas=job.get('capture_canvas'))
+        current = reference_from_report(measured.report, manifest.source_folder)
+        if previous:
+            # Enrich old references once; stature/floor/size calibration stays.
+            return dict(previous, **{k: v for k, v in (current or {'spacing_version': 1}).items()
+                                     if k in {'spacing_version', 'face_width', 'face_height', 'torso_width'}})
+        return current
 
     def _source_sheet(self, manifest, layers):
         """Show every source during exceptional preflight instead of an empty screen."""

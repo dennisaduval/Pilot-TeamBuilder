@@ -1035,3 +1035,78 @@ this fix. The exact three photographic rebuilds still require checking on the
 event Mac because only flattened outputs/screenshots, not those source PNGs, were
 supplied. Private photographs remain outside GitHub/CI. Validation/build results
 and the verified Mac download are recorded in PR #4 when CI finishes.
+
+## 2026-11-29 — 0.14.0, shared head grid, larger-team fit and visible team actions
+
+Dennis confirmed the 0.13 batch looked much more consistent and that correcting
+and re-exporting a single team worked. Reviewed all 57 full-resolution JPEGs in
+Photoday Upload.zip privately, including the corrected-team versions. Two-row
+teams still showed drifting head gaps and unused width; the three-row example
+was substantially closer to the approved appearance. This work refines spacing
+and fitting without replacing the successful export/correction lifecycle.
+
+The previous hybrid spacing used a per-team face median, a separate torso-based
+pitch for each row (+/-20%) and per-neighbor adjustments (+/-10%). That arrangement
+cannot maintain shared head gaps. Hybrid rows now share one capture-space pitch,
+with one bounded overlap blend and a whole-grid face-clearance floor. The selected
+reference saves reliable median face width/height and torso width. Old references
+are enriched once from their own source, using cached measurements; their prior
+body/head/floor calibration stays intact. An unavailable old reference keeps its
+saved geometry rather than adopting a different team's face measurements. New
+reference fields are validated and included in render-request receipts.
+
+All adjacent rows alternate half-pitch phases, including unequal same-parity row
+counts. Odd/even rows naturally remain centered; explicit offsets stay bounded
+at half a pitch and do not accumulate sideways. Whole-group centering follows.
+Manual order, rows, rank, offsets and exclusions remain authoritative. All-fallback
+teams can reuse reliable reference face measurements. Cross-row face-coverage
+correction tries vertical separation first, retaining horizontal grid alignment;
+within-row correction expands the whole grid. No individual resizing was added.
+
+Removed the 90% single-row reference preference for two-or-more-row teams. At 100%,
+their exact feasible waist/width/head-envelope window now supplies the largest
+scale. The group may use the placement box's full vertical space rather than
+being capped at the single-row center-line anchor. Every front-row athlete stays
+at or below estimated waist-up framing, all head bounds stay inside the box and
+all source pixels keep one common scale. Job size percentages scale that fitted
+baseline. Single-row shared-reference behavior remains. Horizontal fitting also
+includes head bounds when they extend beyond the opaque placement core.
+
+Moved Use selected team as job reference into Layout beside the row controls.
+Rebuild selected team and Open finished JPEG are visible above the preview. Job
+options is grouped around saved jobs, batch delivery/rebuild, reports and Demo.
+Reference/rebuild actions pause monitoring, flush pending controls and remain
+non-producing until explicit Start. The main correction/export workflow and 0.13
+tracked-version/once-only delivery logic are reused.
+
+Retrieved Dennis's 2026-11-29 VolumePilot General Chat convention: versioned
+downloads, with the UI matching the filename; internal folder/app names may remain
+stable. __version__ now supplies dynamic Python package metadata, UI/window text,
+both bundle version fields, a bundled release manifest, the inner distribution
+ZIP and outer Actions artifact. The expected name is
+Pilot-TeamBuilder-0.14.0-macOS-arm64-preview.zip. The preview channel stays explicit.
+Packaging verifies filenames/bundled values before exposing CI artifact outputs;
+tests deliberately reject filename, plist and manifest drift.
+
+New geometry regressions cover equal/unequal and odd/even rows, every CSV size plus
+64/100 athletes, variable face/torso sizes under frozen reference geometry,
+all-fallback teams, manual row/position corrections and one-time reference upgrade
+without another PNG decode. Independent fit checks require saturation of a real
+width/head-envelope/waist boundary, preserve every source proportion, respect size
+reductions and reject invalid reference fields. The actual GUI flow exercises the
+visible reference and rebuild buttons and verifies those actions left the menu.
+Existing mixed 11/15/42 preview/export/destination parity, crash recovery and the
+50-team full-resolution delivery regression remain. CI results and verified
+download are recorded in PR #4 after the final build. Customer images remain
+private; exact new renders of the supplied 57-team batch need the original PNGs
+and event templates on the production Mac. No new runtime dependency was added.
+
+Private source check: the available 17-athlete PNG team used its authoritative
+8/9 rows and a separate saved-reference team, with saved manual head boxes and
+placeholder templates. Every neighbor pitch and adjacent half-gap phase matched,
+the minimum front-row visible fraction reached 0.5, and preview/Completed/Upload/
+Samples shared the same layout/JPEG. Original PNG hashes were unchanged. Its
+width stopped at approximately 12.77 inches because of the waist limit; the rule
+does not stretch a waist-limited formation to fill 22 inches. This verifies
+capture-coordinate/render behavior, not native detection accuracy or event-template
+appearance.

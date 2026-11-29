@@ -3,7 +3,7 @@
 Choose the incoming hotfolder, then **Preview team…** (or the preview-folder field
 in Job setup). The preview can be outside Incoming. **Save & preview**, opening a
 job, selecting a folder, and adjusting controls never start production. Only the
-main **Start automatic processing** action starts automatic output and routing.
+main **Start / apply settings** action starts automatic output and routing.
 An external preview is marked **Preview only** and never becomes a production
 candidate. Moving/deleting that external folder after setup does not block saved
 defaults or the watched teams; choose another preview when needed. A preview inside Incoming can be processed after Start like other teams.
@@ -11,18 +11,19 @@ defaults or the watched teams; choose another preview when needed. A preview ins
 Set head spacing, upper-body overlap, row spacing, hero step, group size and position against the preview.
 These style settings are job-wide. Row CSV/manual row overrides determine the row
 counts. The explicitly selected preview supplies a saved capture-space reference.
-An ordinary processed team never silently replaces it. Size is shared and can
-shrink for width/top/waist safety; shorter teams are not independently enlarged.
+An ordinary processed team never silently replaces it. Single-row teams retain
+the shared size baseline. Multi-row teams maximize their fit down to the front
+row's waist boundary. All athletes retain their original relative proportions.
 
 | Rule | Default behavior |
 | --- | --- |
 | Placement rectangle | 22 × 6 in: x = 1–23 in, y = ¾–6¾ in |
 | Front-row framing | Prefer waist-up to three-quarter length at the cover line, while retaining shared capture scale; shorter athletes may remain looser |
-| Shared source geometry | Preview size and floor plane saved once; face/upper-body measurements guide row spacing |
+| Shared source geometry | Preview size, floor plane and reliable median face/upper-body measurements saved once |
 | Foreground cover line | Placement-area bottom by default (6¾ in); Advanced accepts an explicit inch value, 0 follows the area bottom |
-| Multi-row size reference | Prefer 90% of the waist-up framing cap, before width/top constraints |
+| Multi-row size at 100% | Largest feasible width/head-envelope/waist fit; no 90% or single-row reference cap |
 | Single-row head position | Bottom of the lowest measured head is ⅛ in above the rectangle's horizontal center guide |
-| Multiple-row head position | Same front-row anchor; all measured hair/head bounds remain below the rectangle's top boundary |
+| Multiple-row head position | Prefer the front-row anchor, then use available vertical space; all measured hair/head bounds remain inside the placement rectangle |
 | Horizontal fit | Maximize within the shared size reference and safety bounds; center the head grid, clamped to keep opaque bodies inside the box |
 | Hero formation | Center first by height rank, center painted last; eye/face anchors descend at every outward slot |
 | Proportions | One identical pixel-to-output scale for every included athlete; no individual resizing or stretching |
@@ -34,7 +35,7 @@ or subject crops. The foreground still controls actual visible body length. Simi
 standing poses, clean extractions and unchanged capture scale are the intended input.
 Hair, bows, shadows, reflections and unusually bent poses can affect the estimate.
 
-## Face-centered spacing (0.11)
+## Job head grid (0.14)
 
 The Mac helper detects face rectangles and eye landmarks once per source version.
 Results persist on disk, keyed by content and helper identity. Changes to spacing,
@@ -42,23 +43,28 @@ rows, hero step or group size reuse cached geometry. There is no cloud dependenc
 and no new Python runtime dependency. Actual first-pass speed must be measured on
 the production Mac; synthetic detections are not a native performance benchmark.
 
-**Head spacing** is a multiplier of the team's median reliable face width, default
+**Head spacing** is a multiplier of the preview reference's median reliable face width, default
 1.65. This controls distance, not individual head size. A central upper-body alpha
 profile proposes overlap; detached elbows are excluded from its scanline runs.
-The row pitch may differ by 20% from the face-based preference, and adjacent gaps
-by 10% from that row pitch. Face clearance takes precedence. **Upper-body overlap**
+One job pitch may differ by 20% from the face-based preference to blend the saved
+upper-body overlap preference. Every row and neighbor uses that same pitch;
+individual torso widths do not stretch a row or move heads out of the gaps.
+Face clearance takes precedence and, when needed, expands the whole grid. **Upper-body overlap**
 is a target for this central profile, not a promise that every garment/arm shares
 an exact percentage. Unusual props touching the torso can affect the profile.
 
 Eye midpoints anchor the V when both eyes are available; face centers with a
 40%-height vertical reference are the fallback. Hair/bow bounds are checked
-separately for top clearance. No athlete is resized independently. Equal-count
-rows retain half-pitch staggering; alternating counts remain centered. Row spacing
-uses 1.35 times the median face height as a representative head height.
+separately for top clearance. No athlete is resized independently. Adjacent rows
+use opposite half-pitch phases. Odd/even counts naturally alternate and stay
+centered; same-parity counts, even when unequal, receive an explicit half-step.
+Offsets do not accumulate sideways and the whole team is centered after fitting.
+Row spacing uses 1.35 times the frozen median face height as a representative head height.
 
 A small cached alpha grid checks face coverage in actual paint order. At most
-three retries can increase the requested head spacing by 15%, relax overlap by
-15 percentage points, and increase row separation by 25% for cross-row coverage.
+three retries can increase row separation by 25% for cross-row coverage while
+keeping the horizontal grid. Within-row coverage can increase head spacing by
+15% and relax overlap by 15 percentage points, applied to the entire grid.
 Every retry refits the entire team and preserves original raw bounds and inch
 offsets. Minor residual coverage is an informational note; more than 30% coverage
 of a reliable central face after correction requires review. This is an approximate
@@ -67,15 +73,19 @@ alpha test, not a guarantee of photographic face visibility.
 Zero/multiple faces, confidence below 0.35, detector failure, or an unavailable
 native helper use an explicit, nonblocking silhouette fallback. No arbitrary face
 is chosen from several detections. Fallbacks appear in athlete details/report
-warnings. If no reliable face exists, the saved alpha reference remains in use;
-the Head spacing control scales that reference relative to the 1.65 default.
+warnings. If a team's faces are unavailable but the reference has reliable face
+measurements, fallback anchors use the same job grid. If neither has reliable
+faces, the saved alpha reference remains in use and Head spacing scales that
+reference relative to the 1.65 default.
 Invalid PNGs, changed geometry and genuinely obstructed detected faces can still
 require attention. Manual head boxes override automatic geometry and are cached.
 
 Existing jobs migrate their placement preferences once without changing saved
-size/position, manual edits or completed export/print receipts. Use Preview team
-to tune the new controls; use **Rebuild all exports (no printing)** to deliberately
-create a new batch of completed JPEGs. Upgrading alone does not resend printing.
+size/position, manual edits or completed export/print receipts. Old references are
+enriched once from their own preview team using cached measurements. Missing old
+preview sources retain their prior geometry; select a reference again to freeze
+new face measurements. **Start / apply settings** applies changed layouts; changed
+JPEGs receive one new delivery. Upgrading alone does not start or resend printing.
 
 ## Large-team job style (0.12)
 
@@ -128,7 +138,7 @@ The selected scale is the greatest one meeting all of these constraints:
    including actual hero steps, individual moves and clamped group Y translation.
 2. The width of the opaque placement core, including intended overlap, staggering and
    individual moves.
-3. The distance between the front-row anchor and the highest back/top band.
+3. For single-row teams, the distance between the front-row anchor and top band.
 4. The vertical envelope of every top band.
 
 Edges are linear functions of scale plus fixed inch-valued moves. Width/top
@@ -139,13 +149,13 @@ The largest feasible scale is chosen within the job's size preference. There is 
 iterative image analysis, face-model call or repeated source decode.
 
 At 100%, a single-row team reaches its shared-reference, width, waist or top limit.
-Multi-row teams prefer a modestly smaller cap. The size slider changes that shared
-preference. Reductions apply equally after fitting, including width-limited teams;
+Multi-row teams reach the largest actual width/head-envelope/waist boundary. The
+size slider scales that fitted baseline. Reductions apply after fitting, including width-limited teams;
 they are not ignored simply because a team's width already fits the box.
 It never hides athletes above waist-up. Natural stature differences
-are retained: a short team is not enlarged just to satisfy a per-team three-quarter
-minimum. This replaces the 0.9 per-team normalization behavior that caused differing
-sizes and overlap across a consistently captured event.
+are retained within every team. Single-row teams keep the shared capture baseline;
+multi-row teams can use waist-up framing to grow wider, without a three-quarter
+size target or the former 90% preference.
 
 If exact CSV rows, differing source heights, manual moves or width/top bounds make
 the three-quarter minimum size impossible, or the shared scale leaves shorter
@@ -166,7 +176,7 @@ moves have a specific **Reset placement** remedy. Manual rows/ranks/exclusions a
 preserved; preview-team-specific corrections are not copied onto unrelated teams.
 
 All CSV sizes 1–45, plus 64/100 athletes, are tested for a centered group, common
-scale, unchanged front-row anchor, top/width bounds, and saturation of a real size
+scale, single-row front anchor, multi-row head-gap phases, top/width bounds, and saturation of a real size
 limit. Additional checks cover medium teams growing beyond the old fixed cap,
 small-team waist stops, vertical/manual moves, explicit foreground lines, mixed
 heights/wide poses, job size bounds and multi-row spacing. Version-6 migration

@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -274,6 +275,23 @@ class DesktopSmokeTests(unittest.TestCase):
                 self._wait_live(root, app, lambda: app.view is not None and app.view.analysis.report['team_name'] == 'Small')
                 self.assertEqual(float(app.values['head_spacing_ratio'].get()), 1.65)
                 self.assertIn('1–2', app.settings_scope.get())
+                labels = [app.job_menu.entrycget(i, 'label') for i in range(app.job_menu.index('end') + 1)
+                          if app.job_menu.type(i) == 'command']
+                for label in ('Rebuild selected team', 'Use selected team as job reference', 'Open finished image'):
+                    self.assertNotIn(label, labels)
+                self.assertTrue(app.rebuild_button.winfo_ismapped())
+                self.assertTrue(app.finished_button.winfo_ismapped())
+                self.assertTrue(app.reference_button.winfo_ismapped())
+                self.assertTrue(str(app.reference_button).startswith(str(app.preview_tabs)))
+                app.reference_button.invoke()
+                self._wait_live(root, app, lambda: (app.session.job.get('composition_reference') or {}).get('team_name') == 'Small')
+                self.assertFalse(app.monitoring)
+                self.assertFalse(Path(job['output']).exists())
+                before = deepcopy(app.session.manifest)
+                app.rebuild_button.invoke()
+                self.assertTrue(app.session.team.get('rebuild_nonce'))
+                self.assertEqual(app.session.manifest, before)
+                self.assertFalse(app.monitoring, 'Visible rebuild queues a deliberate version; Start remains explicit')
             finally:
                 app.session.dirty = False
                 app.close()

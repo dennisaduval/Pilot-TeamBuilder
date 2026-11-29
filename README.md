@@ -4,7 +4,7 @@
 
 Repository: [dennisaduval/Pilot-TeamBuilder](https://github.com/dennisaduval/Pilot-TeamBuilder).
 
-Version **0.13.0.dev0**, milestones TB-001 through TB-004. Includes an initial
+Version **0.14.0**, milestones TB-001 through TB-004. Includes an initial
 desktop review application, composition engine, manifest preflight and offline
 detection. Hotfolder processing and verified delivery are implemented; production field validation remains outstanding.
 
@@ -15,6 +15,9 @@ team names; reliable teams render and deliver automatically without per-athlete
 approval. Saved job-wide settings include templates, color variants, the selected
 row CSV, common athlete size (up to 300%), overlap, placement and delivery locations.
 The visible header/window version identifies the actual installed build.
+The download uses the same version, including the outer CI ZIP:
+`Pilot-TeamBuilder-0.14.0-macOS-arm64-preview.zip`. Package metadata, the app
+bundle, release manifest and download names are verified together during CI.
 Nested team folders are discovered recursively. The default production path uses
 cached face/eye anchors with bounded upper-body spacing adjustments. Missed or
 uncertain detections automatically fall back to transparency; no head approval is
@@ -28,6 +31,14 @@ widths, 1.25-head row separation, 9% upper-body overlap and a ¼-inch downward m
 based on the approved large-team preview. Editing their layout controls preserves
 one/two-row spacing. Group size and placement area remain shared. Job setup can
 disable the separate style; CSV row counts and proportional safety fitting remain.
+
+Every row now uses one head pitch from the job reference, with half-step phases
+between adjacent rows, including unequal same-parity row counts. Individual torso
+widths no longer shift neighboring gaps. Two-or-more-row teams at 100% grow to
+their largest legal width/head-box/waist fit, without the old 90% reference cap.
+No front-row athlete is hidden above the estimated waist. Single-row fitting and
+incoming relative proportions remain. **Use selected team as job reference** is
+in Layout; **Rebuild selected team** and **Open finished JPEG** are above the preview.
 
 **Start / apply settings** builds new teams and updates completed teams whose
 saved preview settings, templates, row CSV or manual corrections changed. Preview
@@ -46,9 +57,9 @@ and sample folders. The app shows configured folders and pending delivery failur
 job defaults, then explicitly **Start / apply settings** when ready. A preview
 outside Incoming never enters automatic output. Each later team independently
 uses the preview team's saved capture-space sizing and floor reference. Job-wide
-head-spacing and overlap preferences adapt to each team's face/upper-body geometry,
-without letting extended arms or props establish the spacing. Teams can shrink
-to meet width/top/waist limits. Shorter
+head-spacing and overlap preferences use the reference's median face/upper-body
+measurements, without letting extended arms or props establish the spacing. Teams fit
+within width/top/waist limits. Shorter
 athletes keep their natural incoming sizes. Small teams remain centered. The
 foreground cover reference defaults to the placement-box bottom, with an optional
 inch-valued override under Advanced. See [fitting rules](docs/FITTING.md).

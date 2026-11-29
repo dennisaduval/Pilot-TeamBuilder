@@ -10,7 +10,7 @@ from .review import fingerprint
 from .styles import effective_settings
 from .templates import select_templates
 
-LAYOUT_REVISION = 'face-upper-body-layout-1'
+LAYOUT_REVISION = 'uniform-head-grid-waist-fit-2'
 
 
 @lru_cache(maxsize=128)
@@ -56,7 +56,8 @@ def request_stamp(job, team, detector):
         except RuntimeError:
             model = 'silhouette-fallback'
     reference = job.get('composition_reference') or {}
-    geometry = {k: reference[k] for k in ('body_width', 'body_height', 'head_width', 'head_height', 'floor_y', 'canvas') if k in reference}
+    geometry = {k: reference[k] for k in ('body_width', 'body_height', 'head_width', 'head_height', 'floor_y', 'canvas',
+                                        'spacing_version', 'face_width', 'face_height', 'torso_width') if k in reference}
     return fingerprint({'revision': LAYOUT_REVISION, 'settings': asdict(settings),
                         'name': team['manifest']['team_name'], 'people': sorted(people, key=lambda p: p['id']),
                         'corrections': team['manifest'].get('corrections', {}),

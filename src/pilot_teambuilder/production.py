@@ -316,7 +316,7 @@ class ProductionEngine:
         current["selected_team"] = job["teams"].index(team)
         view = self.engine.view(current, None, preview=False)
         try:
-            if not job.get('composition_reference') and view.composition_reference:
+            if view.composition_reference and job.get('composition_reference') != view.composition_reference:
                 job['composition_reference'] = deepcopy(view.composition_reference)
                 current['composition_reference'] = deepcopy(view.composition_reference)
                 view.configuration_signature = self.engine.configuration_signature(current)

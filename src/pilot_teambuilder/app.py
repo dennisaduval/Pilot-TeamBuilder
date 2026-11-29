@@ -228,6 +228,7 @@ class TeamBuilderApp:
         ).pack(side="right")
         actions = ttk.Frame(self.root, padding=(16, 10))
         actions.pack(fill="x")
+        ttk.Label(actions, text='Job').pack(side='left', padx=(0, 6))
         self.job_box = ttk.Combobox(actions, textvariable=self.recent, state="readonly", width=20)
         self.job_box.pack(side="left", padx=(0, 8))
         self.job_box.bind("<<ComboboxSelected>>", self._open_recent)
@@ -241,18 +242,19 @@ class TeamBuilderApp:
         self.monitor_button.pack(side="right", padx=(8, 0))
         self.analyze_button = ttk.Button(actions, text="Refresh preview", command=self.refresh_preview)
         self.analyze_button.pack(side="right", padx=4)
-        menu_button = ttk.Menubutton(actions, text="Job ▾")
+        menu_button = ttk.Menubutton(actions, text="Job options ▾")
         menu = tk.Menu(menu_button, tearoff=False)
-        for label, callback in (("New job…", self.new), ("Open saved job…", self.open),
-                                ("Save job", self.save), ("Save a copy…", lambda: self.save(True)),
-                                ("Demo", self.demo), ("Open finished image", self.open_finished_image),
-                                ('Open completed folder', self.open_completed_folder),
-                                ('Use selected team as job reference', self.reset_job_reference),
-                                ('Save production report…', self.save_production_report),
-                                ('Rebuild all exports (no printing)', self.rebuild_all_exports),
-                                ('Send completed teams (missing deliveries only)', self.send_completed_teams),
-                                ("Rebuild selected team", self.rebuild_selected)):
-            menu.add_command(label=label, command=self._guard(callback))
+        for group in ((("New job…", self.new), ("Open saved job…", self.open),
+                       ("Save job", self.save), ("Save a copy…", lambda: self.save(True))),
+                      (('Open completed folder', self.open_completed_folder),
+                       ('Send completed teams (missing deliveries only)', self.send_completed_teams),
+                       ('Rebuild all exports (no printing)', self.rebuild_all_exports)),
+                      (('Save production report…', self.save_production_report), ('Demo', self.demo))):
+            if menu.index('end') is not None:
+                menu.add_separator()
+            for label, callback in group:
+                menu.add_command(label=label, command=self._guard(callback))
+        self.job_menu = menu
         menu_button.configure(menu=menu)
         menu_button.pack(side="right", padx=4)
         ttk.Label(self.root, textvariable=self.setup_summary, style="Sub.TLabel",
@@ -286,9 +288,15 @@ class TeamBuilderApp:
         self.queue_summary_widget.pack(side='bottom', anchor='w', pady=10, before=self.teams)
         center = ttk.Frame(main, padding=(4, 8, 12, 0))
         main.add(center, weight=4)
-        ttk.Label(center, textvariable=self.title, style="Title.TLabel").grid(
-            row=0, column=0, sticky="w"
-        )
+        team_header = ttk.Frame(center)
+        team_header.grid(row=0, column=0, sticky='ew')
+        self.rebuild_button = ttk.Button(team_header, text='Rebuild selected team', command=self._guard(self.rebuild_selected))
+        self.rebuild_button.pack(side='right')
+        self.finished_button = ttk.Button(team_header, text='Open finished JPEG', command=self._guard(self.open_finished_image))
+        self.finished_button.pack(side='right', padx=6)
+        title = ttk.Label(team_header, textvariable=self.title, style='Title.TLabel')
+        title.pack(side='left', fill='x', expand=True)
+        team_header.bind('<Configure>', lambda e: title.configure(wraplength=max(180, e.width - self.rebuild_button.winfo_reqwidth() - self.finished_button.winfo_reqwidth() - 20)))
         self.canvas = tk.Canvas(
             center, background=INSTRUMENT, highlightthickness=0, height=340
         )
@@ -394,6 +402,9 @@ class TeamBuilderApp:
         )
         self.rows_picker.pack(side="left", padx=8)
         self.rows_picker.bind("<<ComboboxSelected>>", lambda event: self._guard(self.apply_requested_rows)())
+        self.reference_button = ttk.Button(counts, text='Use selected team as job reference',
+                                           command=self._guard(self.reset_job_reference))
+        self.reference_button.pack(side='left', padx=10)
         ttk.Label(counts, textvariable=self.distribution).pack(side="right")
         ttk.Label(page, text="Row distribution: back to front · Auto follows the row CSV",
                   style="Sub.TLabel").pack(anchor="w", pady=(0, 4))
@@ -424,7 +435,7 @@ class TeamBuilderApp:
             slider.pack(side="left", fill="x", expand=True, padx=10)
         framing = ttk.Frame(page)
         framing.pack(fill="x", pady=(4, 0))
-        ttk.Label(framing, text="Face-centered spacing • automatic silhouette fallback • foreground hides legs", style="Sub.TLabel").pack(side="left")
+        ttk.Label(framing, text="Shared head grid • staggered rows • 100% = largest safe multi-row fit", style="Sub.TLabel").pack(side="left")
         ttk.Checkbutton(framing, text="Center guides", variable=self.center_guides,
                         command=self._draw_panorama).pack(side="right")
         tools = self.layout_tools = ttk.Frame(page)
@@ -859,6 +870,7 @@ class TeamBuilderApp:
     def reset_job_reference(self):
         if self.session and self.session.job['teams']:
             self.stop_monitor()
+            self._flush_live()
             self.session.job['preview_team_source'] = self.session.manifest['source_folder']
             self.session.job['composition_reference'] = None
             self.session.touch()
@@ -880,6 +892,8 @@ class TeamBuilderApp:
     def rebuild_selected(self):
         if not self.session or not self.session.job["teams"]:
             return
+        self.stop_monitor()
+        self._flush_live()
         self.session.team["rebuild_nonce"] = uuid4().hex
         self.session.team.pop("production", None)
         self.session.team.pop("edited_completed", None)
@@ -887,7 +901,7 @@ class TeamBuilderApp:
         self.session.team.pop('delivery_request', None)
         self.session.touch()
         self._autosave()
-        self.request_view(True)
+        self.request_view()
         self.status.set("Team queued for a deliberate new version. Start automatic processing to render and deliver it.")
 
     def rebuild_all_exports(self):
@@ -1548,7 +1562,7 @@ class TeamBuilderApp:
                     if self.view:
                         self.view.close()
                     self.view = value
-                    if not self.session.job.get('composition_reference') and value.composition_reference:
+                    if value.composition_reference and self.session.job.get('composition_reference') != value.composition_reference:
                         self.session.job['composition_reference'] = deepcopy(value.composition_reference)
                         self.session.touch()
                         self._autosave()

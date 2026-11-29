@@ -82,7 +82,9 @@ class AdaptiveFramingTests(unittest.TestCase):
         people = uniform(8)
         one = compose(people, RowTable({8: (8,)}), self.settings)
         two = compose(people, RowTable({8: (4, 4)}), self.settings)
-        self.assertLessEqual(two.global_scale, one.global_scale * 0.9)
+        # Multi-row fit grows until a real width/top/waist constraint, without
+        # the former arbitrary 90% single-row size reduction.
+        self.assertLessEqual(two.global_scale, one.global_scale)
         self.assertTrue(all(0.5 - 1e-7 <= f <= 0.75 + 1e-7 for f in self.fractions(two)))
         large = compose(athletes(42), RowTable({42: (15, 14, 13)}), self.settings)
         self.assertEqual(len(large.placements), 42)

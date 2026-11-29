@@ -183,7 +183,13 @@ class FiftyTeamBatchTests(unittest.TestCase):
                     self.assertEqual(len(list((root / 'Print').glob('*.jpg'))), 50)
                     summaries = [json.loads(r[0])['layout_summary'] for r in engine.db.execute("SELECT receipt FROM teams WHERE state='completed'")]
                     self.assertTrue(all(s['spacing']['face_anchors'] > 0 for s in summaries))
-                    self.assertTrue(all(s['spacing']['method'] == 'face-and-upper-body-v1' for s in summaries))
+                    self.assertTrue(all(s['spacing']['method'] == 'job-head-grid-v2' for s in summaries))
+                    self.assertTrue(all(len(set(s['spacing']['row_pitches'])) == 1 for s in summaries))
+                    self.assertTrue(all(s['spacing']['job_reference'] for s in summaries))
+                    for large in (False, True):
+                        group = [s for s in summaries if (len(s['rows']) >= 3) == large]
+                        self.assertEqual(len({s['source_pitch'] for s in group}), 1, 'One pitch per saved style across all 50 teams')
+                        self.assertEqual(len({s['source_row_separation'] for s in group}), 1)
                     self.assertTrue(all(.8 * s['spacing']['base_pitch'] - 1e-7 <= s['source_pitch'] <= 1.2 * s['spacing']['base_pitch'] + 1e-7
                                         for s in summaries))
                     self.assertEqual(job['composition_reference']['source'], str(preview))

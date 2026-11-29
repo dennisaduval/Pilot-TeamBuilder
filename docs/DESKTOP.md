@@ -1,4 +1,4 @@
-# TeamBuilder 0.13 — automatic team production
+# TeamBuilder 0.14 — automatic team production
 
 Pilot TeamBuilder is an offline hotfolder application. Set up a job once, start
 monitoring, and drop team folders into the incoming folder. Valid teams render
@@ -40,8 +40,11 @@ or externally edited destination files are held for review rather than replaced.
 **Send completed teams (missing deliveries only)** instead sends existing JPEGs;
 its next Start leaves any unapplied preview changes pending.
 
-The header displays the actual application package version. **Job ▾** holds saved
-jobs, Save a copy, Demo and deliberate Rebuild. There is no manifest-import action
+The header displays the actual application package version, matching the version
+in both downloadable ZIP filenames. **Job options ▾** groups saved-job operations,
+batch delivery/rebuild operations, reports and Demo. **Rebuild selected team** and
+**Open finished JPEG** are visible above the preview. **Use selected team as job
+reference** is in Layout beside the row controls. There is no manifest-import action
 in the production screen. JSON is internal saved state; team lists come from folders.
 
 ## Templates and filename colors
@@ -121,18 +124,21 @@ fixed-capture workflow, anatomical face position supplies the height rank when
 available; silhouette top is the explicit fallback.
 
 The preview supplies one saved capture-space size/floor reference for the entire
-job. Head spacing uses typical face width; a central upper-body profile adjusts
-overlap within limits. Full arm/prop width does not establish the spacing. Hair and
+job. Head spacing uses the reference's typical face width; its central upper-body
+profile blends overlap into one pitch for every row and neighbor. Adjacent rows
+use opposite half-pitch phases, including unequal same-parity counts. Full
+arm/prop width does not establish the spacing. Hair and
 bows count toward fitting but do not establish the V. Face measurements are cached;
 slider edits do not rerun detection. The reference is saved with the job and
-appears in the header. **Job → Use selected team as job reference** deliberately
+appears in the header. **Layout → Use selected team as job reference** deliberately
 replaces it; choosing a different Preview team also resets it.
 
-The shared size reference is bounded by waist-up framing. A team can shrink for
-width/top/waist safety; naturally shorter teams are not automatically enlarged to
-match another team's stature. Small teams remain centered. Multi-row framing
-starts modestly smaller, with back/top bands kept inside the box. The front-row anchor remains
-1/8 inch above the center guide before a requested vertical move. Only the explicitly
+Single-row teams retain the shared size reference and remain centered. At 100%,
+multi-row teams grow to the largest fit allowed by width, the head envelope and
+every front-row athlete's waist boundary. The former 90% reduction is removed.
+Single-row head bottoms remain 1/8 inch above the center guide before a requested
+vertical move; multi-row teams can use the box's vertical space while all head
+bounds stay inside. No athlete is independently resized. Only the explicitly
 chosen preview supplies the job reference. The UI names the limiting boundary.
 Job-size reductions apply equally after fitting, so a 92% setting also reduces a
 width-limited team by 8% instead of affecting only smaller teams.
@@ -159,14 +165,15 @@ Use similar poses/clothing and the optional correction tools
 where needed. The foreground determines visible body length; there is no lower-body
 crop. Center guides never appear in finished JPEGs.
 
-Changes affect previews and queued work. Completed deliveries are not repeated
-when settings change. **Job → Rebuild selected team** deliberately creates a new
+Changes affect previews until **Start / apply settings** applies them. Outdated
+completed images then receive current layouts and one delivery per changed JPEG.
+Unchanged versions are not resent. **Rebuild selected team** above the preview deliberately creates a new
 version and may deliver/print again after monitoring starts. This is intentional,
 not an automatic retry of completed output.
 
-To apply corrected settings to an event batch, use **Job → Rebuild all exports
+For an export-only comparison batch, use **Job options → Rebuild all exports
 (no printing)**. This keeps old JPEGs, selects a new Rebuilt batch folder and queues
-every production team. Check the preview, then explicitly Start automatic processing.
+every production team. Check the preview, then explicitly Start / apply settings.
 Only Completed JPEGs are produced for those rebuilds; upload and sample printing
 are not resent. New incoming teams still follow their configured normal routes.
 

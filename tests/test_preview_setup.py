@@ -135,18 +135,20 @@ class MaximalFitTests(unittest.TestCase):
         self.settings = CompositionSettings(transparency_mode=1, foreground_framing=1,
                                             v_step_in=0.125, v_max_drop_in=0.5)
 
-    def test_all_team_sizes_keep_front_anchor_and_reach_a_real_fit_limit(self):
+    def test_all_team_sizes_keep_head_rules_and_reach_a_real_fit_limit(self):
         table = RowTable.load(files('pilot_teambuilder').joinpath('data/row_counts.csv'))
         for count in (*range(1, 46), 64, 100):
             with self.subTest(count=count):
                 layout = compose(athletes(count), table, self.settings)
                 front = [p for p in layout.placements if p.row == len(layout.row_counts) - 1]
-                self.assertAlmostEqual(max(p.head.bottom for p in front), 1087.5)
+                if len(layout.row_counts) == 1:
+                    self.assertAlmostEqual(max(p.head.bottom for p in front), 1087.5)
                 top = min(p.head.top for p in layout.placements)
                 width = max(p.body.right for p in layout.placements) - min(p.body.left for p in layout.placements)
                 fraction = min((self.settings.area.bottom - p.body.top) / p.body.height for p in front)
-                at_style_cap = abs(layout.global_scale - layout.fit_limits['front_framing']) < 1e-5
-                self.assertTrue(abs(width - 6600) < 1e-5 or abs(top - 225) < 1e-5 or abs(fraction - 0.5) < 1e-5 or at_style_cap,
+                head_span = max(p.head.bottom for p in layout.placements) - top
+                at_anchor_cap = len(layout.row_counts) == 1 and abs(top - 225) < 1e-5
+                self.assertTrue(abs(width - 6600) < 1e-5 or abs(head_span - self.settings.area.height) < 1e-5 or abs(fraction - 0.5) < 1e-5 or at_anchor_cap,
                                 'The group can still grow without reaching a framing, width or top limit')
                 self.assertGreaterEqual(fraction, 0.5 - 1e-7)
                 for p in layout.placements:
@@ -171,19 +173,22 @@ class MaximalFitTests(unittest.TestCase):
         self.assertAlmostEqual(layout.reference_scale, (2025 - 1087.5) / (max(p.source_body.height for p in front) * 0.5 - 100))
         self.assertEqual({p.scale for p in layout.placements}, {layout.global_scale})
 
-    def test_row_spacing_reduces_scale_without_shifting_front_heads_down(self):
+    def test_row_spacing_reduces_scale_while_fitting_the_full_head_envelope(self):
         table = RowTable({27: (9, 9, 9)})
         normal = compose(athletes(27), table, self.settings)
         separated = compose(athletes(27), table, replace(self.settings, row_separation_heads=2.5))
         self.assertLess(separated.global_scale, normal.global_scale)
         for layout in (normal, separated):
-            self.assertAlmostEqual(max(p.head.bottom for p in layout.placements if p.row == 2), 1087.5)
             self.assertAlmostEqual(min(p.head.top for p in layout.placements), 225)
+            self.assertTrue(all(self.settings.area.contains(p.head) for p in layout.placements))
+            front = [p for p in layout.placements if p.row == 2]
+            self.assertGreaterEqual(min((self.settings.area.bottom - p.body.top) / p.body.height for p in front), .5 - 1e-7)
 
-    def test_small_multi_row_team_has_a_modest_framing_reduction_and_safe_tops(self):
+    def test_small_multi_row_team_uses_available_size_without_a_90_percent_cap(self):
         person = Athlete('one', (400, 1000), Rect(90, 300, 310, 970), Rect(155, 300, 245, 390), 700, 1)
         people = [replace(person, id=str(i)) for i in range(8)]
         one = compose(people, RowTable({8: (8,)}), self.settings)
         two = compose(people, RowTable({8: (4, 4)}), self.settings)
-        self.assertLessEqual(two.global_scale, one.global_scale * 0.9)
+        self.assertGreater(two.global_scale, one.global_scale * 0.9)
+        self.assertLessEqual(two.global_scale, one.global_scale)
         self.assertTrue(all(self.settings.area.contains(p.head) for p in two.placements))
